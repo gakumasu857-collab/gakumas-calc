@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<base target="_top">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Yu Gothic", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif; font-size: 13px; color: #1e293b; background: #f1f5f9; }
+  #app { padding: 12px 14px 80px; }
+  h2 { font-size: 13px; margin: 0 0 8px; color: #1d4ed8; }
+  section { background: #fff; border: 1px solid #dbe2ec; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 12px; }
+  label.f { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: bold; color: #64748b; min-width: 0; }
+  input[type=text], input[type=number], input[type=date], select { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #1e293b; width: 100%; min-width: 0; }
+  input:focus, select:focus { outline: 2px solid #3b82f6; outline-offset: 0; }
+  .need { border-color: #f59e0b !important; background: #fffbeb !important; }
+  .auto { background: #f1f5f9 !important; color: #94a3b8 !important; }
+  .abi { display: grid; grid-template-columns: 2em 110px 1fr; gap: 6px 8px; align-items: center; }
+  .abi .n { font-weight: bold; color: #64748b; text-align: center; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; user-select: none; }
+  .chip.on { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: bold; }
+  .nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; }
+  .num { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
+  .num input { width: 64px; text-align: right; }
+  .hint { font-size: 11px; color: #64748b; margin: 4px 0 0; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dbe2ec; padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
+  .bar .msg { flex: 1; font-size: 12px; min-height: 18px; }
+  button.btn { font: inherit; font-weight: bold; border: 0; border-radius: 8px; padding: 9px 18px; cursor: pointer; background: #2563eb; color: #fff; }
+  button.btn.sub { background: #fff; color: #475569; border: 1px solid #cbd5e1; }
+  button.btn:disabled { opacity: .45; cursor: not-allowed; }
+  .err { color: #dc2626; font-weight: bold; }
+  .ok { color: #047857; font-weight: bold; }
+  .problem { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-weight: bold; }
+  table.cf { border-collapse: collapse; width: 100%; font-size: 12px; }
+  table.cf td { border: 1px solid #dbe2ec; padding: 4px 8px; vertical-align: top; }
+  table.cf td:first-child { background: #f8fafc; color: #64748b; font-weight: bold; width: 150px; white-space: nowrap; }
+  .copyrow { display: flex; gap: 8px; align-items: center; }
+  .copyrow input { flex: 1; }
+</style>
+</head>
+<body>
+<div id="app">読み込んでいます…</div>
+<div class="bar">
+  <span class="msg" id="msg"></span>
+  <button class="btn sub" id="back" hidden>直す</button>
+  <button class="btn" id="go" disabled>内容を確かめる</button>
+</div>
+
+<script>
+/* ============================================================
+ * サポカを足すフォーム。スプシの見出しと今ある行を読んで、選ぶ欄の中身を作る
+ * （選択肢をここに書いていないので、スプシに新しい言葉が増えたら自動で選べるようになる）。
+ * ============================================================ */
+var TYPES = ['Vocal', 'Dance', 'Visual', 'Assist'];
+var BASIC = ['サポカ名', '登場日', 'レアリティ', 'タイプ', 'プラン'];
+var GET_FLAGS = ['スキル獲得', 'Aスキル獲得', 'Mスキル獲得', '好調スキル獲得', '集中スキル獲得', '好印象スキル獲得', 'やる気スキル獲得', '強気スキル獲得', '温存スキル獲得', '全力スキル獲得', '元気スキル獲得', 'SSRスキル獲得', '任意スキル獲得'];
+var COUNTS = ['スキル強化', 'Aスキル強化', 'Mスキル強化', '任意スキル強化', 'スキル削除', 'Aスキル削除', 'Mスキル削除', '任意スキル削除', 'チェンジ', 'ドリンク獲得'];
+var AMOUNTS = ['パラメータ', 'Pポイント', '回復'];
+var EVENT_SELECTS = ['前イベ', '後イベ', 'ステイベ', '前イベ起動タグ'];
+var PLAN_WORDS = ['共通', '好調', '集中', '好印象', 'やる気', '強気', '全力'];
+var NEW = '＋ 新しく入力する';
+
+var D = null;          // { headers, rows, formulaCols, problems }
+var form = {};         // 見出し → 値
+var touchedType = {};  // 「nタイプ」を自分で変えたか
+var mode = 'edit';
+
+function $(id) { return document.getElementById(id); }
+function el(tag, attrs, kids) {
+  var e = document.createElement(tag);
+  for (var k in (attrs || {})) {
+    if (k === 'class') e.className = attrs[k];
+    else if (k === 'text') e.textContent = attrs[k];
+    else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), attrs[k]);
+    else e.setAttribute(k, attrs[k]);
+  }
+  (kids || []).forEach(function (c) { if (c) e.appendChild(c); });
+  return e;
+}
+function has(h) { return D.headers.indexOf(h) >= 0; }
+function isAuto(h) { return D.formulaCols.indexOf(h) >= 0; }
+/** その列に今入っている言葉（多い順） */
+function distinct(h) {
+  var count = {};
+  D.rows.forEach(function (r) {
+    var v = String(r[h] == null ? '' : r[h]).trim();
+    if (v !== '') count[v] = (count[v] || 0) + 1;
+  });
+  return Object.keys(count).sort(function (a, b) { return count[b] - count[a]; });
+}
+function today() {
+  var d = new Date();
+  return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+}
+
+function initForm() {
+  form = {};
+  D.headers.forEach(function (h) { if (h) form[h] = ''; });
+  form['登場日'] = today();
+  GET_FLAGS.concat(COUNTS, AMOUNTS, ['Pアイテム獲得']).forEach(function (h) { if (has(h)) form[h] = 0; });
+  if (has('3タイプ')) form['3タイプ'] = 'Assist';
+  if (has('3アビ')) form['3アビ'] = 'レッスンサポート率';
+  if (has('6アビ')) form['6アビ'] = 'パラメータイベント率';
+  if (has('ステイベ')) form['ステイベ'] = 'パラメータイベント';
+  touchedType = {};
+}
+
+/** アビリティの名前から、そのタイプが Assist になることが多いかを今ある行から調べる */
+function usuallyAssist(n, abi) {
+  var a = 0, t = 0;
+  D.rows.forEach(function (r) {
+    if (String(r[n + 'アビ']) === abi) { t++; if (r[n + 'タイプ'] === 'Assist') a++; }
+  });
+  return t > 0 && a * 2 > t;
+}
+function autoTypes() {
+  for (var n = 1; n <= 6; n++) {
+    if (n === 3 || touchedType[n] || !has(n + 'タイプ')) continue;
+    var abi = form[n + 'アビ'];
+    form[n + 'タイプ'] = form['タイプ'] === 'Assist' || (abi && usuallyAssist(n, abi)) ? 'Assist' : (form['タイプ'] || '');
+  }
+}
+
+function selectField(h, options, opt) {
+  opt = opt || {};
+  var wrap = el('span', { style: 'display:flex;flex-direction:column;gap:4px;min-width:0' });
+  var s = el('select', { id: 'f_' + h });
+  if (opt.blank !== undefined) s.appendChild(el('option', { value: '', text: opt.blank }));
+  else s.appendChild(el('option', { value: '', text: '選んでください' }));
+  options.forEach(function (o) { s.appendChild(el('option', { value: o, text: o })); });
+  if (opt.allowNew) s.appendChild(el('option', { value: NEW, text: NEW }));
+  var custom = el('input', { type: 'text', placeholder: '新しい名前', hidden: '' });
+  var cur = form[h];
+  if (cur !== '' && options.indexOf(String(cur)) < 0 && opt.allowNew) { s.value = NEW; custom.hidden = false; custom.value = cur; }
+  else s.value = cur;
+  if (opt.required && !form[h]) s.className = 'need';
+  s.addEventListener('change', function () {
+    if (s.value === NEW) { custom.hidden = false; form[h] = custom.value.trim(); custom.focus(); }
+    else { custom.hidden = true; form[h] = s.value; }
+    if (opt.onchange) opt.onchange();
+    render();
+  });
+  custom.addEventListener('input', function () { form[h] = custom.value.trim(); check(); });
+  if (isAuto(h)) { s.disabled = true; s.className = 'auto'; }
+  wrap.appendChild(s); wrap.appendChild(custom);
+  return wrap;
+}
+function textField(h, opt) {
+  opt = opt || {};
+  var i = el('input', { type: opt.type || 'text', id: 'f_' + h, value: form[h] == null ? '' : form[h], placeholder: opt.placeholder || '' });
+  if (opt.required && String(form[h]).trim() === '') i.className = 'need';
+  if (isAuto(h)) { i.disabled = true; i.className = 'auto'; i.value = '自動（数式）'; i.type = 'text'; }
+  i.addEventListener('input', function () {
+    form[h] = opt.type === 'number' ? (i.value === '' ? '' : Number(i.value)) : i.value;
+    if (opt.required) i.className = String(form[h]).trim() === '' ? 'need' : '';
+    if (opt.oninput) opt.oninput();
+    check();
+  });
+  return i;
+}
+function field(label, node) { return el('label', { class: 'f' }, [el('span', { text: label }), node]); }
+
+function render() {
+  var app = $('app');
+  var keep = document.activeElement && document.activeElement.id;
+  app.innerHTML = '';
+  if (D.problems.length) {
+    D.problems.forEach(function (p) { app.appendChild(el('div', { class: 'problem', text: '⚠ ' + p })); });
+  }
+  if (mode === 'confirm') { renderConfirm(app); check(); return; }
+  if (mode === 'done') { check(); return; }
+
+  // ---- 似たカードから写す
+  var copyInput = el('input', { type: 'text', list: 'cardlist', placeholder: '今あるサポカの名前（一部でも）' });
+  var dl = el('datalist', { id: 'cardlist' });
+  D.rows.slice().reverse().forEach(function (r) { dl.appendChild(el('option', { value: String(r['サポカ名']) })); });
+  var copyBtn = el('button', { class: 'btn sub', text: '中身を写す', onclick: function () {
+    var src = D.rows.filter(function (r) { return String(r['サポカ名']) === copyInput.value; })[0];
+    if (!src) { say('その名前のサポカが見つかりません', 'err'); return; }
+    var skip = ['id', 'サポカ名', '登場日', '前イベ名', '検索ワード'];
+    D.headers.forEach(function (h) { if (h && skip.indexOf(h) < 0) form[h] = src[h] == null ? '' : src[h]; });
+    for (var n = 1; n <= 6; n++) touchedType[n] = true;
+    render();
+    say('「' + src['サポカ名'] + '」の中身を写しました。名前・前イベ名・検索ワードを入れてください', 'ok');
+  } });
+  app.appendChild(el('section', {}, [
+    el('h2', { text: '似たサポカから写す（任意）' }),
+    el('div', { class: 'copyrow' }, [copyInput, dl, copyBtn]),
+  ]));
+
+  // ---- 基本
+  var basic = el('div', { class: 'grid' });
+  if (has('サポカ名')) basic.appendChild(field('サポカ名', textField('サポカ名', { required: true })));
+  if (has('登場日')) basic.appendChild(field('登場日', textField('登場日', { type: 'date', required: true })));
+  if (has('レアリティ')) basic.appendChild(field('レアリティ', selectField('レアリティ', distinct('レアリティ'), { required: true })));
+  if (has('タイプ')) basic.appendChild(field('タイプ', selectField('タイプ', TYPES, { required: true, onchange: autoTypes })));
+  if (has('プラン')) basic.appendChild(field('プラン', selectField('プラン', distinct('プラン'), { required: true })));
+  app.appendChild(el('section', {}, [el('h2', { text: '基本' }), basic]));
+
+  // ---- アビリティ
+  var abi = el('div', { class: 'abi' });
+  for (var n = 1; n <= 6; n++) {
+    if (!has(n + 'アビ')) continue;
+    (function (n) {
+      abi.appendChild(el('span', { class: 'n', text: String(n) }));
+      var t = selectField(n + 'タイプ', TYPES, { required: true, onchange: function () { touchedType[n] = true; } });
+      abi.appendChild(t);
+      abi.appendChild(selectField(n + 'アビ', distinct(n + 'アビ'), { required: true, allowNew: true, onchange: autoTypes }));
+    })(n);
+  }
+  app.appendChild(el('section', {}, [
+    el('h2', { text: 'アビリティ（1〜6）' }), abi,
+    el('p', { class: 'hint', text: '左のタイプは、カードのタイプとアビリティから自動で入ります（ちがうときは選び直してください）。3番目と6番目は最初から入っています。' }),
+  ]));
+
+  // ---- イベント
+  var ev = el('div', { class: 'grid' });
+  if (has('前イベ')) ev.appendChild(field('前イベ（もらえるもの）', selectField('前イベ', distinct('前イベ'), { required: true, onchange: function () {
+    if (has('Pアイテム獲得')) form['Pアイテム獲得'] = /アイテム/.test(form['前イベ']) ? 1 : 0;
+  } })));
+  if (has('前イベ名')) ev.appendChild(field('前イベ名（アイテム・スキルの名前）', textField('前イベ名', { oninput: function () {
+    // 検索ワードの先頭に前イベ名を入れておく
+    if (has('検索ワード')) {
+      var rest = String(form['検索ワード'] || '').split(',').slice(1).filter(Boolean);
+      form['検索ワード'] = [form['前イベ名']].concat(rest).filter(Boolean).join(',');
+      var w = $('f_検索ワード'); if (w) w.value = form['検索ワード'];
+    }
+  } })));
+  if (has('後イベ')) ev.appendChild(field('後イベ', selectField('後イベ', distinct('後イベ'), { blank: 'なし', allowNew: true })));
+  if (has('ステイベ')) ev.appendChild(field('ステイベ', selectField('ステイベ', distinct('ステイベ'), { blank: 'なし' })));
+  if (has('前イベ起動タグ')) ev.appendChild(field('前イベが発動するきっかけ', selectField('前イベ起動タグ', distinct('前イベ起動タグ'), { blank: 'なし（取ったら終わり）', allowNew: true })));
+  if (has('最大発動回数')) {
+    var mx = textField('最大発動回数', { type: 'number', placeholder: '空＝なし' });
+    var quick = el('div', { class: 'chips' });
+    [['1', 1], ['2', 2], ['3', 3], ['4', 4], ['制限なし', 9999], ['空', '']].forEach(function (q) {
+      quick.appendChild(el('span', { class: 'chip' + (String(form['最大発動回数']) === String(q[1]) ? ' on' : ''), text: q[0], onclick: function () { form['最大発動回数'] = q[1]; render(); } }));
+    });
+    ev.appendChild(field('前イベの最大発動回数', el('span', { style: 'display:flex;flex-direction:column;gap:4px' }, [mx, quick])));
+  }
+  if (has('強さ')) ev.appendChild(field('強さ（試験での強さ。空でもよい）', textField('強さ', { type: 'number', placeholder: '-5〜7' })));
+  var sec = el('section', {}, [el('h2', { text: 'イベント' }), ev]);
+  if (has('おすすめプラン')) {
+    var cur = String(form['おすすめプラン'] || '').split(/[,、.．]/).map(function (s) { return s.trim(); }).filter(Boolean);
+    var chips = el('div', { class: 'chips' });
+    PLAN_WORDS.forEach(function (w) {
+      chips.appendChild(el('span', { class: 'chip' + (cur.indexOf(w) >= 0 ? ' on' : ''), text: w, onclick: function () {
+        var i = cur.indexOf(w);
+        if (i >= 0) cur.splice(i, 1); else cur.push(w);
+        form['おすすめプラン'] = PLAN_WORDS.filter(function (x) { return cur.indexOf(x) >= 0; }).join(',');
+        render();
+      } }));
+    });
+    sec.appendChild(el('p', { class: 'hint', text: 'おすすめプラン（強さを入れたカードだけ。いくつでも）' }));
+    sec.appendChild(chips);
+  }
+  app.appendChild(sec);
+
+  // ---- 前イベ・後イベで増えるもの
+  var gets = el('div', { class: 'chips' });
+  GET_FLAGS.filter(has).forEach(function (h) {
+    gets.appendChild(el('span', { class: 'chip' + (Number(form[h]) > 0 ? ' on' : ''), text: h, onclick: function () {
+      if (isAuto(h)) return;
+      form[h] = Number(form[h]) > 0 ? 0 : 1;
+      render();
+    } }));
+  });
+  var nums = el('div', { class: 'nums' });
+  AMOUNTS.concat(COUNTS).filter(has).forEach(function (h) {
+    nums.appendChild(el('label', { class: 'num' }, [el('span', { text: h }), textField(h, { type: 'number' })]));
+  });
+  var pitem = null;
+  if (has('Pアイテム獲得')) {
+    pitem = el('span', { class: 'chip' + (Number(form['Pアイテム獲得']) > 0 ? ' on' : ''), text: 'Pアイテム獲得', onclick: function () {
+      form['Pアイテム獲得'] = Number(form['Pアイテム獲得']) > 0 ? 0 : 1; render();
+    } });
+  }
+  app.appendChild(el('section', {}, [
+    el('h2', { text: 'イベントで増えるもの' }),
+    el('p', { class: 'hint', style: 'margin:0 0 6px', text: 'スキルカードがもらえるとき、当てはまるものを全部押します（例: 集中のSSRのメンタルなら スキル獲得・Mスキル獲得・集中スキル獲得・SSRスキル獲得）。' }),
+    gets,
+    el('div', { style: 'height:8px' }),
+    pitem ? el('div', { class: 'chips', style: 'margin-bottom:8px' }, [pitem]) : null,
+    nums,
+  ]));
+
+  // ---- 検索ワード
+  if (has('検索ワード')) {
+    var tokens = {};
+    D.rows.forEach(function (r) {
+      String(r['検索ワード'] || '').split(',').forEach(function (t) { t = t.trim(); if (t) tokens[t] = (tokens[t] || 0) + 1; });
+    });
+    var common = Object.keys(tokens).filter(function (t) { return tokens[t] >= 3; }).sort(function (a, b) { return tokens[b] - tokens[a]; });
+    var words = String(form['検索ワード'] || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    var wchips = el('div', { class: 'chips' });
+    common.forEach(function (t) {
+      wchips.appendChild(el('span', { class: 'chip' + (words.indexOf(t) >= 0 ? ' on' : ''), text: t, onclick: function () {
+        var i = words.indexOf(t);
+        if (i >= 0) words.splice(i, 1); else words.push(t);
+        form['検索ワード'] = words.join(',');
+        render();
+      } }));
+    });
+    app.appendChild(el('section', {}, [
+      el('h2', { text: '検索ワード（カンマ区切り）' }),
+      textField('検索ワード', { placeholder: '前イベ名,略称,写っているアイドル' }),
+      el('p', { class: 'hint', text: '写っているアイドルは下から押して足せます。' }),
+      wchips,
+    ]));
+  }
+
+  // ---- そのほかの列（このフォームが知らない列。スプシに列を足したとき用）
+  var known = ['id'].concat(BASIC, EVENT_SELECTS, GET_FLAGS, COUNTS, AMOUNTS, ['前イベ名', '強さ', 'おすすめプラン', '最大発動回数', 'Pアイテム獲得', '検索ワード']);
+  for (var k = 1; k <= 6; k++) known.push(k + 'タイプ', k + 'アビ');
+  var others = D.headers.filter(function (h) { return h && known.indexOf(h) < 0; });
+  if (others.length) {
+    var og = el('div', { class: 'grid' });
+    others.forEach(function (h) { og.appendChild(field(h, textField(h))); });
+    app.appendChild(el('section', {}, [el('h2', { text: 'そのほかの列' }), og]));
+  }
+
+  if (keep && $(keep)) { $(keep).focus(); }
+  check();
+}
+
+/** 足りないもの・おかしいものを並べる */
+function problems() {
+  var out = [];
+  var name = String(form['サポカ名'] || '').trim();
+  if (!name) out.push('サポカ名');
+  else if (D.rows.some(function (r) { return String(r['サポカ名']).trim() === name; })) out.push('「' + name + '」はもう入っています');
+  ['登場日', 'レアリティ', 'タイプ', 'プラン', '前イベ'].forEach(function (h) { if (has(h) && !isAuto(h) && !form[h]) out.push(h); });
+  for (var n = 1; n <= 6; n++) {
+    if (has(n + 'アビ') && !isAuto(n + 'アビ') && !form[n + 'アビ']) out.push(n + 'アビ');
+    if (has(n + 'タイプ') && !isAuto(n + 'タイプ') && !form[n + 'タイプ']) out.push(n + 'タイプ');
+  }
+  if (form['前イベ'] === 'スキル' && GET_FLAGS.filter(has).every(function (h) { return !(Number(form[h]) > 0); })) {
+    out.push('前イベがスキルなのに、もらえるスキルの種類が1つも押されていません');
+  }
+  if (form['前イベ起動タグ'] && form['最大発動回数'] === '') out.push('きっかけを選んだら、最大発動回数も入れてください');
+  return out;
+}
+function say(text, cls) { var m = $('msg'); m.textContent = text; m.className = 'msg ' + (cls || ''); }
+function check() {
+  var go = $('go'), back = $('back');
+  if (mode === 'done') { go.hidden = true; back.hidden = true; return; }
+  if (D.problems.length) { go.disabled = true; say('上の赤い枠の問題を直してから、開き直してください', 'err'); return; }
+  var p = problems();
+  if (mode === 'edit') {
+    back.hidden = true; go.textContent = '内容を確かめる'; go.disabled = p.length > 0;
+    if (p.length) say('まだ入っていない: ' + p.join('、'), 'err');
+    else if ($('msg').className.indexOf('ok') < 0) say('');
+  } else {
+    back.hidden = false; go.textContent = 'この内容で入れる'; go.disabled = false;
+  }
+}
+
+function renderConfirm(app) {
+  var maxId = 0;
+  D.rows.forEach(function (r) { var n = Number(r['id']); if (n > maxId) maxId = n; });
+  var t = el('table', { class: 'cf' });
+  var row = function (k, v) { t.appendChild(el('tr', {}, [el('td', { text: k }), el('td', { text: v })])); };
+  row('id', String(maxId + 1) + '（自動）');
+  D.headers.forEach(function (h) {
+    if (!h || h === 'id') return;
+    if (isAuto(h)) { row(h, '自動（数式）'); return; }
+    var v = form[h];
+    // 0 と空は、まとめて下に1行で出す
+    if (v === '' || v === 0 || v == null) return;
+    row(h, String(v));
+  });
+  var zeros = D.headers.filter(function (h) { return h && h !== 'id' && !isAuto(h) && (form[h] === 0); });
+  var blanks = D.headers.filter(function (h) { return h && h !== 'id' && !isAuto(h) && (form[h] === '' || form[h] == null); });
+  if (zeros.length) row('0 のまま', zeros.join('・'));
+  if (blanks.length) row('空のまま', blanks.join('・'));
+  var news = [];
+  for (var n = 1; n <= 6; n++) {
+    if (has(n + 'アビ') && form[n + 'アビ'] && distinct(n + 'アビ').indexOf(String(form[n + 'アビ'])) < 0) news.push(n + 'アビ「' + form[n + 'アビ'] + '」');
+  }
+  app.appendChild(el('section', {}, [
+    el('h2', { text: 'この内容で supMaster の一番下に1行足します' }),
+    news.length ? el('p', { class: 'err', text: '新しいアビリティ名: ' + news.join('、') + '（打ち間違いでないか確かめてください。新しい名前なら、効果量の表にも足す必要があります）' }) : null,
+    t,
+  ]));
+}
+
+$('go').addEventListener('click', function () {
+  if (mode === 'edit') { mode = 'confirm'; say(''); render(); window.scrollTo(0, 0); return; }
+  if (mode === 'confirm') {
+    $('go').disabled = true; $('back').disabled = true; say('入れています…');
+    var payload = {};
+    D.headers.forEach(function (h) { if (h && h !== 'id' && !isAuto(h)) payload[h] = form[h] == null ? '' : form[h]; });
+    run('addCard', payload, function (res) {
+      mode = 'done';
+      $('app').innerHTML = '';
+      $('app').appendChild(el('section', {}, [
+        el('h2', { text: '入れました' }),
+        el('p', { text: '「' + res.name + '」を id ' + res.id + '（' + res.row + ' 行目）に足しました。' }),
+        el('p', { class: 'hint', text: '画像をドライブに入れてから update-all を回すと、サイトに反映されます。続けて足すときは、下のボタンを押してください。' }),
+        el('button', { class: 'btn', text: '続けてもう1枚足す', onclick: function () { load(); } }),
+      ]));
+      say('入れました', 'ok'); check();
+    }, function (e) {
+      $('back').disabled = false; $('go').disabled = false;
+      say('入れられませんでした: ' + (e && e.message ? e.message : e), 'err');
+    });
+  }
+});
+$('back').addEventListener('click', function () { mode = 'edit'; say(''); render(); });
+
+/* ---- スプシとのやりとり（スプシの外で開いたときは、見本のデータで動かす） ---- */
+function run(name, arg, ok, ng) {
+  if (typeof google !== 'undefined' && google.script && google.script.run) {
+    var r = google.script.run.withSuccessHandler(ok).withFailureHandler(ng);
+    if (arg === undefined) r[name](); else r[name](arg);
+    return;
+  }
+  // 見本（開発用）: サイトのデータを読んで動かす。書き込みはしない
+  if (name === 'getFormData') {
+    // （スプシの中では通らない道。import( を直接書くと古い環境で読めないので Function で包む）
+    new Function('p', 'return import(p)')('/src/data/generated/supportCards.json').then(function (m) {
+      var rows = m.default;
+      ok({ headers: Object.keys(rows[0]), rows: rows, formulaCols: [], problems: [] });
+    }).catch(ng);
+  } else if (name === 'addCard') {
+    window.__lastPayload = arg;
+    setTimeout(function () { ok({ id: 999, row: 999, name: arg['サポカ名'] }); }, 300);
+  }
+}
+function load() {
+  mode = 'edit';
+  $('go').hidden = false; $('go').disabled = true; $('back').disabled = false;
+  $('app').textContent = '読み込んでいます…'; say('');
+  run('getFormData', undefined, function (d) { D = d; initForm(); render(); }, function (e) {
+    $('app').textContent = '';
+    say('読み込めませんでした: ' + (e && e.message ? e.message : e), 'err');
+  });
+}
+load();
+</script>
+</body>
+</html>
