@@ -20,8 +20,10 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('ほぺマス入力')
     .addItem('サポカを足す', 'openCardForm')
+    .addItem('Pアイドルを足す', 'openPIdolForm')
     .addSeparator()
     .addItem('スプシを整える', 'tidySheet')
+    .addItem('メモを片付ける', 'tidyNotes')
     .addToUi();
 }
 
@@ -217,7 +219,7 @@ var TAB_ORDER = [
   'abilityValues', 'abilityNames', 'abilityEvolutions',
   'abilityCountsHIF', 'abilityCountsNIA', 'abilityCountsHajime',
   'scheduleHIF', 'scheduleNIA', 'scheduleHajime',
-  'supID', 'アプデ方法', 'メモ', '入力用めも',
+  'supID', 'アプデ方法', 'メモ', '入力用めも', 'アプデ方法（旧）', '入力用めも（旧）',
 ];
 /** サイトが読むタブ（wrangler.toml の SHEET_TABS と同じ） */
 var APP_TABS = ['supMaster', 'abilityValues', 'pidleName', 'pidleStatus', 'idleTypes', 'abilityCountsHIF', 'abilityCountsNIA', 'abilityCountsHajime', 'scheduleHIF', 'scheduleNIA', 'scheduleHajime', 'abilityEvolutions'];

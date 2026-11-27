@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<base target="_top">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Yu Gothic", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif; font-size: 13px; color: #1e293b; background: #f1f5f9; }
+  #app { padding: 12px 14px 80px; }
+  h2 { font-size: 13px; margin: 0 0 8px; color: #1d4ed8; }
+  section { background: #fff; border: 1px solid #dbe2ec; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 12px; }
+  label.f { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: bold; color: #64748b; min-width: 0; }
+  input[type=text], input[type=number], select { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #1e293b; width: 100%; min-width: 0; }
+  input:focus, select:focus { outline: 2px solid #3b82f6; }
+  .need { border-color: #f59e0b !important; background: #fffbeb !important; }
+  .hint { font-size: 11px; color: #64748b; margin: 4px 0 0; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dbe2ec; padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
+  .bar .msg { flex: 1; font-size: 12px; min-height: 18px; }
+  button.btn { font: inherit; font-weight: bold; border: 0; border-radius: 8px; padding: 9px 18px; cursor: pointer; background: #2563eb; color: #fff; }
+  button.btn.sub { background: #fff; color: #475569; border: 1px solid #cbd5e1; }
+  button.btn:disabled { opacity: .45; cursor: not-allowed; }
+  .err { color: #dc2626; font-weight: bold; }
+  .ok { color: #047857; font-weight: bold; }
+  .problem { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-weight: bold; }
+  table.st { border-collapse: collapse; font-size: 12px; }
+  table.st th, table.st td { border: 1px solid #dbe2ec; padding: 2px 4px; text-align: center; white-space: nowrap; }
+  table.st th { background: #f8fafc; color: #64748b; font-size: 11px; }
+  table.st input { width: 62px; padding: 3px 4px; text-align: right; font-size: 12px; }
+  table.cf { border-collapse: collapse; width: 100%; font-size: 12px; }
+  table.cf td { border: 1px solid #dbe2ec; padding: 4px 8px; }
+  table.cf td:first-child { background: #f8fafc; color: #64748b; font-weight: bold; width: 150px; white-space: nowrap; }
+  .scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<div id="app">読み込んでいます…</div>
+<div class="bar">
+  <span class="msg" id="msg"></span>
+  <button class="btn sub" id="back" hidden>直す</button>
+  <button class="btn" id="go" disabled>内容を確かめる</button>
+</div>
+<script>
+/* Pアイドルを足すフォーム。選ぶ欄の中身は、スプシに今入っている行から作る */
+var NEW = '＋ 新しく作る';
+var D = null, mode = 'edit';
+var f = {};        // 名前, カード名, 固有スキル名, レアリティ, プラン, おすすめ効果, 成長タグ
+var newIdol = { on: false, name: '', ranks: {}, kind: '' };
+var newTag = { on: false, name: '', base: '', rows: [] };
+
+function $(id) { return document.getElementById(id); }
+function el(tag, attrs, kids) {
+  var e = document.createElement(tag);
+  for (var k in (attrs || {})) {
+    if (k === 'class') e.className = attrs[k];
+    else if (k === 'text') e.textContent = attrs[k];
+    else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), attrs[k]);
+    else e.setAttribute(k, attrs[k]);
+  }
+  (kids || []).forEach(function (c) { if (c) e.appendChild(c); });
+  return e;
+}
+function col(h) { return D.nameHeaders.indexOf(h); }
+function names(h) { var i = col(h); return D.names.map(function (r) { return String(r[i]).trim(); }); }
+function uniq(a) { var s = {}, o = []; a.forEach(function (x) { if (x !== '' && !s[x]) { s[x] = 1; o.push(x); } }); return o; }
+function idolName() { return newIdol.on ? newIdol.name.trim() : f['名前']; }
+function tagName() { return newTag.on ? newTag.name.trim() : f['成長タグ']; }
+/** そのアイドルが今使っている成長タグ（多い順） */
+function tagsOf(idol) {
+  var iN = col('名前'), iT = col('成長タグ'), c = {};
+  D.names.forEach(function (r) { if (String(r[iN]).trim() === idol) { var t = String(r[iT]).trim(); c[t] = (c[t] || 0) + 1; } });
+  return Object.keys(c).sort(function (a, b) { return c[b] - c[a]; });
+}
+/** 同じアイドル・同じレアリティでいちばん使われている成長タグ */
+function guessTag() {
+  var iN = col('名前'), iT = col('成長タグ'), iR = col('レアリティ'), c = {};
+  D.names.forEach(function (r) {
+    if (String(r[iN]).trim() === f['名前'] && String(r[iR]).trim() === f['レアリティ']) { var t = String(r[iT]).trim(); c[t] = (c[t] || 0) + 1; }
+  });
+  var best = Object.keys(c).sort(function (a, b) { return c[b] - c[a]; })[0];
+  return best || '';
+}
+function statusRows(tag) { return D.status.filter(function (r) { return String(r[0]).trim() === tag; }).map(function (r) { return r.slice(1); }); }
+function allTags() { return uniq(D.status.map(function (r) { return String(r[0]).trim(); })); }
+
+function sel(key, options, opt) {
+  opt = opt || {};
+  var s = el('select', { id: 'f_' + key });
+  s.appendChild(el('option', { value: '', text: '選んでください' }));
+  options.forEach(function (o) { s.appendChild(el('option', { value: o, text: o })); });
+  if (opt.allowNew) s.appendChild(el('option', { value: NEW, text: NEW }));
+  s.value = opt.value !== undefined ? opt.value : (f[key] || '');
+  if (!s.value) s.className = 'need';
+  s.addEventListener('change', function () { opt.onchange ? opt.onchange(s.value) : (f[key] = s.value); render(); });
+  return s;
+}
+function txt(get, set, opt) {
+  opt = opt || {};
+  var i = el('input', { type: opt.type || 'text', value: get() == null ? '' : get(), placeholder: opt.placeholder || '', id: opt.id || '' });
+  if (opt.required && String(get() || '').trim() === '') i.className = 'need';
+  i.addEventListener('input', function () { set(i.value); if (opt.required) i.className = i.value.trim() === '' ? 'need' : ''; check(); });
+  return i;
+}
+function field(label, node) { return el('label', { class: 'f' }, [el('span', { text: label }), node]); }
+
+function render() {
+  var app = $('app'), keep = document.activeElement && document.activeElement.id;
+  app.innerHTML = '';
+  D.problems.forEach(function (p) { app.appendChild(el('div', { class: 'problem', text: '⚠ ' + p })); });
+  if (mode === 'confirm') { renderConfirm(app); check(); return; }
+  if (mode === 'done') { check(); return; }
+
+  // ---- 基本
+  var g = el('div', { class: 'grid' });
+  var idols = D.types.map(function (r) { return String(r[0]).trim(); }).filter(Boolean);
+  g.appendChild(field('アイドル', sel('名前', idols, { allowNew: true, value: newIdol.on ? NEW : f['名前'], onchange: function (v) {
+    newIdol.on = v === NEW; f['名前'] = newIdol.on ? '' : v; f['成長タグ'] = ''; newTag.on = newIdol.on; if (!newIdol.on) f['成長タグ'] = guessTag();
+  } })));
+  g.appendChild(field('カード名', txt(function () { return f['カード名']; }, function (v) { f['カード名'] = v; }, { required: true, id: 'i_card' })));
+  g.appendChild(field('固有スキル名（画像のファイル名になる）', txt(function () { return f['固有スキル名']; }, function (v) { f['固有スキル名'] = v; }, { required: true, id: 'i_skill' })));
+  g.appendChild(field('レアリティ', sel('レアリティ', uniq(names('レアリティ')), { onchange: function (v) { f['レアリティ'] = v; if (!newTag.on) f['成長タグ'] = guessTag(); } })));
+  g.appendChild(field('プラン', sel('プラン', uniq(names('プラン')), { onchange: function (v) { f['プラン'] = v; f['おすすめ効果'] = ''; } })));
+  var iP = col('プラン'), iE = col('おすすめ効果');
+  var effects = uniq(D.names.filter(function (r) { return !f['プラン'] || String(r[iP]).trim() === f['プラン']; }).map(function (r) { return String(r[iE]).trim(); }));
+  g.appendChild(field('おすすめ効果', sel('おすすめ効果', effects)));
+  app.appendChild(el('section', {}, [el('h2', { text: '基本' }), g]));
+
+  // ---- 新しいアイドル
+  if (newIdol.on) {
+    var ng = el('div', { class: 'grid' });
+    ng.appendChild(field('アイドルの名前', txt(function () { return newIdol.name; }, function (v) { newIdol.name = v; }, { required: true, id: 'i_idol' })));
+    D.typeHeaders.slice(1).forEach(function (h) {
+      var opts = h === '型' ? uniq(D.types.map(function (r) { return String(r[D.typeHeaders.indexOf('型')]).trim(); })) : ['1', '2', '3'];
+      ng.appendChild(field(h === '型' ? '型' : h + ' の審査基準の順位', sel('idol_' + h, opts, { value: h === '型' ? newIdol.kind : (newIdol.ranks[h] || ''), onchange: function (v) { if (h === '型') newIdol.kind = v; else newIdol.ranks[h] = v; } })));
+    });
+    app.appendChild(el('section', {}, [el('h2', { text: '新しいアイドル（idleTypes に1行足します）' }), ng,
+      el('p', { class: 'hint', text: '順位は審査基準の高い順に 1・2・3（今あるアイドルと同じ書き方）。' })]));
+  }
+
+  // ---- 成長タグ
+  var tg = el('div', { class: 'grid' });
+  var mine = newIdol.on ? [] : tagsOf(f['名前']);
+  tg.appendChild(field('成長タグ（開始時のステや特訓の伸びの組）', sel('成長タグ', mine, { allowNew: true, value: newTag.on ? NEW : f['成長タグ'], onchange: function (v) {
+    newTag.on = v === NEW; f['成長タグ'] = newTag.on ? '' : v;
+    if (newTag.on && !newTag.name) newTag.name = (idolName() || '') + (f['レアリティ'] === '配布SSR' ? 'SSR' : (f['レアリティ'] || ''));
+  } })));
+  var tsec = el('section', {}, [el('h2', { text: '成長タグ' }), tg]);
+  if (!newTag.on && f['成長タグ']) {
+    tsec.appendChild(el('p', { class: 'hint', text: '「' + f['成長タグ'] + '」の数値をそのまま使います（同じアイドル・同じレアリティなら、ふつうはこれで合っています）。' }));
+    tsec.appendChild(statusTable(statusRows(f['成長タグ']), false));
+  }
+  if (newTag.on) {
+    tg.appendChild(field('新しい成長タグの名前', txt(function () { return newTag.name; }, function (v) { newTag.name = v; }, { required: true, id: 'i_tag' })));
+    tg.appendChild(field('数値を写す元（あとで下の表で直せます）', sel('base', allTags(), { value: newTag.base, onchange: function (v) {
+      newTag.base = v; newTag.rows = statusRows(v).map(function (r) { return r.slice(); });
+    } })));
+    if (newTag.rows.length) {
+      tsec.appendChild(el('p', { class: 'hint', text: 'pidleStatus に下の ' + newTag.rows.length + ' 行を足します。違うところだけ直してください（空＝0）。パラボ・SP率は小数（0.11＝11%）。' }));
+      tsec.appendChild(statusTable(newTag.rows, true));
+    }
+  }
+  app.appendChild(tsec);
+  if (keep && $(keep)) $(keep).focus();
+  check();
+}
+
+function statusTable(rows, editable) {
+  var t = el('table', { class: 'st' });
+  t.appendChild(el('tr', {}, D.statusHeaders.slice(1).map(function (h) { return el('th', { text: h }); })));
+  rows.forEach(function (r, ri) {
+    var tr = el('tr');
+    for (var c = 0; c < D.statusHeaders.length - 1; c++) {
+      (function (c) {
+        var v = r[c] === undefined || r[c] === null ? '' : r[c];
+        if (c === 0 || !editable) tr.appendChild(el('td', { text: String(v), style: c === 0 ? 'font-weight:bold;text-align:left' : '' }));
+        else {
+          var i = el('input', { type: 'number', step: 'any', value: v });
+          i.addEventListener('input', function () { rows[ri][c] = i.value === '' ? '' : Number(i.value); });
+          tr.appendChild(el('td', {}, [i]));
+        }
+      })(c);
+    }
+    t.appendChild(tr);
+  });
+  return el('div', { class: 'scroll' }, [t]);
+}
+
+function problems() {
+  var out = [];
+  if (!idolName()) out.push('アイドル');
+  ['カード名', '固有スキル名'].forEach(function (h) { if (!String(f[h] || '').trim()) out.push(h); });
+  ['レアリティ', 'プラン', 'おすすめ効果'].forEach(function (h) { if (!f[h]) out.push(h); });
+  if (!tagName()) out.push('成長タグ');
+  var iN = col('名前'), iC = col('カード名'), iS = col('固有スキル名');
+  var cn = String(f['カード名'] || '').trim(), sn = String(f['固有スキル名'] || '').trim();
+  if (idolName() && cn && D.names.some(function (r) { return String(r[iN]).trim() === idolName() && String(r[iC]).trim() === cn; })) out.push('このアイドルの「' + cn + '」はもう入っています');
+  if (sn && D.names.some(function (r) { return String(r[iS]).trim() === sn; })) out.push('固有スキル名「' + sn + '」はもう使われています（画像が同じになります）');
+  if (newIdol.on) {
+    if (D.types.some(function (r) { return String(r[0]).trim() === newIdol.name.trim(); })) out.push('そのアイドルはもういます（上で選んでください）');
+    D.typeHeaders.slice(1).forEach(function (h) { if (h === '型' ? !newIdol.kind : !newIdol.ranks[h]) out.push('新しいアイドルの ' + h); });
+    var rk = D.typeHeaders.slice(1).filter(function (h) { return h !== '型'; }).map(function (h) { return newIdol.ranks[h]; }).filter(Boolean);
+    if (rk.length === 3 && uniq(rk).length !== 3) out.push('審査基準の順位は 1・2・3 を1つずつ');
+  }
+  if (newTag.on) {
+    if (allTags().indexOf(newTag.name.trim()) >= 0) out.push('成長タグ「' + newTag.name.trim() + '」はもうあります（上で選ぶか、別の名前に）');
+    if (!newTag.rows.length) out.push('数値を写す元');
+  }
+  return out;
+}
+function say(text, cls) { var m = $('msg'); m.textContent = text; m.className = 'msg ' + (cls || ''); }
+function check() {
+  var go = $('go'), back = $('back');
+  if (mode === 'done') { go.hidden = true; back.hidden = true; return; }
+  if (D.problems.length) { go.disabled = true; say('上の赤い枠の問題を直してから、開き直してください', 'err'); return; }
+  var p = problems();
+  if (mode === 'edit') {
+    back.hidden = true; go.textContent = '内容を確かめる'; go.disabled = p.length > 0;
+    say(p.length ? 'まだ入っていない: ' + p.join('、') : '', p.length ? 'err' : '');
+  } else { back.hidden = false; go.textContent = 'この内容で入れる'; go.disabled = false; }
+}
+function payload() {
+  var card = { '名前': idolName(), 'カード名': String(f['カード名']).trim(), '固有スキル名': String(f['固有スキル名']).trim(), 'レアリティ': f['レアリティ'], 'プラン': f['プラン'], 'おすすめ効果': f['おすすめ効果'], '成長タグ': tagName() };
+  var ni = null;
+  if (newIdol.on) {
+    ni = {}; ni[D.typeHeaders[0]] = idolName();
+    D.typeHeaders.slice(1).forEach(function (h) { ni[h] = h === '型' ? newIdol.kind : Number(newIdol.ranks[h]); });
+  }
+  return { card: card, newTagRows: newTag.on ? newTag.rows : null, newIdol: ni };
+}
+function renderConfirm(app) {
+  var p = payload(), maxId = 0;
+  D.names.forEach(function (r) { if (Number(r[0]) > maxId) maxId = Number(r[0]); });
+  var t = el('table', { class: 'cf' });
+  var row = function (k, v) { t.appendChild(el('tr', {}, [el('td', { text: k }), el('td', { text: v })])); };
+  row('id', (maxId + 1) + '（自動）');
+  Object.keys(p.card).forEach(function (k) { row(k, String(p.card[k])); });
+  if (p.newIdol) row('新しいアイドル（idleTypes）', D.typeHeaders.map(function (h) { return h + ' ' + p.newIdol[h]; }).join(' ／ '));
+  var kids = [el('h2', { text: 'この内容で pidleName の一番下に1行足します' }), t];
+  if (p.newTagRows) {
+    kids.push(el('p', { class: 'hint', text: '新しい成長タグ「' + p.card['成長タグ'] + '」: pidleStatus に ' + p.newTagRows.length + ' 行足します' }));
+    kids.push(statusTable(p.newTagRows, false));
+  }
+  app.appendChild(el('section', {}, kids));
+}
+$('go').addEventListener('click', function () {
+  if (mode === 'edit') { mode = 'confirm'; say(''); render(); window.scrollTo(0, 0); return; }
+  $('go').disabled = true; $('back').disabled = true; say('入れています…');
+  run('addPIdol', payload(), function (res) {
+    mode = 'done'; $('app').innerHTML = '';
+    $('app').appendChild(el('section', {}, [
+      el('h2', { text: '入れました' }),
+      el('p', { text: res.name + ' を id ' + res.id + '（pidleName の ' + res.row + ' 行目）に足しました。' + (res.statusRows ? ' pidleStatus に ' + res.statusRows + ' 行。' : '') + (res.idolRow ? ' idleTypes に1行。' : '') }),
+      el('p', { class: 'hint', text: '画像は、固有スキル名と同じ名前でドライブのフォルダに入れてください。次の朝4時にサイトへ出ます。' }),
+      el('button', { class: 'btn', text: '続けてもう1人足す', onclick: function () { load(); } }),
+    ]));
+    say('入れました', 'ok'); check();
+  }, function (e) { $('back').disabled = false; $('go').disabled = false; say('入れられませんでした: ' + (e && e.message ? e.message : e), 'err'); });
+});
+$('back').addEventListener('click', function () { mode = 'edit'; say(''); render(); });
+
+function run(name, arg, ok, ng) {
+  if (typeof google !== 'undefined' && google.script && google.script.run) {
+    var r = google.script.run.withSuccessHandler(ok).withFailureHandler(ng);
+    if (arg === undefined) r[name](); else r[name](arg);
+    return;
+  }
+  // 見本（開発用）: サイトのデータで動かす。書き込みはしない
+  if (name === 'getPIdolData') {
+    new Function('p', 'return import(p)')('/src/data/generated/pIdols.json').then(function (m) {
+      var d = m.default, nh = ['id', '名前', 'カード名', '固有スキル名', 'レアリティ', 'プラン', 'おすすめ効果', '名前カード名', '成長タグ'];
+      var sh = ['成長タグ', '段階', '体力', 'Vo初期値', 'Da初期値', 'Vi初期値', 'Voパラボ', 'Daパラボ', 'Viパラボ', 'VoSP率', 'DaSP率', 'ViSP率'];
+      var status = [];
+      Object.keys(d.growth).forEach(function (t) { Object.keys(d.growth[t]).forEach(function (st) { status.push([t, st].concat(d.growth[t][st])); }); });
+      ok({ nameHeaders: nh, names: d.masters.map(function (x) { return [x.sheetId, x.idol, x.cardName, x.skillName, x.rarity, x.plan, x.effect, x.key, x.growthTag]; }),
+        statusHeaders: sh, status: status, typeHeaders: ['名前', 'Vocal', 'Dance', 'Visual', '型'],
+        types: Object.keys(d.idolRanks).map(function (n) { var r = d.idolRanks[n]; return [n, r.vocal, r.dance, r.visual, r.tag]; }), problems: [] });
+    }).catch(ng);
+  } else { window.__lastPayload = arg; setTimeout(function () { ok({ id: 999, row: 999, name: arg.card['名前'] + '「' + arg.card['カード名'] + '」', statusRows: (arg.newTagRows || []).length, idolRow: arg.newIdol ? 99 : null }); }, 200); }
+}
+function load() {
+  mode = 'edit'; f = {}; newIdol = { on: false, name: '', ranks: {}, kind: '' }; newTag = { on: false, name: '', base: '', rows: [] };
+  $('go').hidden = false; $('go').disabled = true; $('back').disabled = false; $('app').textContent = '読み込んでいます…'; say('');
+  run('getPIdolData', undefined, function (d) { D = d; render(); }, function (e) { $('app').textContent = ''; say('読み込めませんでした: ' + (e && e.message ? e.message : e), 'err'); });
+}
+load();
+</script>
+</body>
+</html>
