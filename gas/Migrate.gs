@@ -73,6 +73,18 @@ function migrateStructure() {
     var s = ss.getSheetByName(sheetName);
     if (!s || s.getLastRow() < 2 || col < 1) return 0;
     var rng = s.getRange(2, col, s.getLastRow() - 1, 1), v = rng.getValues(), n = 0;
+    // プルダウン（決まった言葉から選ぶ入力規則）があれば、その言葉も直す（直さないと新しい書き方が弾かれる）
+    var rules = rng.getDataValidations(), ruleChanged = false;
+    for (var q = 0; q < rules.length; q++) {
+      var rule = rules[q][0];
+      if (!rule || rule.getCriteriaType() !== SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST) continue;
+      var cv = rule.getCriteriaValues(), list = cv[0];
+      if (list.some(function (x) { return String(x).indexOf('﨑') >= 0; })) {
+        rules[q][0] = rule.copy().requireValueInList(list.map(function (x) { return String(x).replace(/﨑/g, '崎'); }), cv[1] !== false).build();
+        ruleChanged = true;
+      }
+    }
+    if (ruleChanged) rng.setDataValidations(rules);
     for (var r = 0; r < v.length; r++) {
       var c = String(v[r][0]);
       if (c.indexOf('﨑') >= 0) { v[r][0] = c.replace(/﨑/g, '崎'); n++; }
@@ -85,8 +97,9 @@ function migrateStructure() {
     if (!s) return 0;
     return s.getRange(1, 1, 1, s.getLastColumn()).getValues()[0].map(function (x) { return String(x).trim(); }).indexOf(name) + 1;
   };
-  var saki = fixSaki('idleTypes', 1) + fixSaki('pidleName', headOf('pidleName', '名前')) + fixSaki('pidleName', headOf('pidleName', '成長タグ'))
-    + fixSaki('pidleStatus', headOf('pidleStatus', '成長タグ')) + fixSaki('supMaster', iIdol + 1);
+  // 成長タグは pidleStatus を先に（pidleName の成長タグのプルダウンが pidleStatus を見ている場合のため）
+  var saki = fixSaki('idleTypes', 1) + fixSaki('pidleStatus', headOf('pidleStatus', '成長タグ')) + fixSaki('pidleName', headOf('pidleName', '名前'))
+    + fixSaki('pidleName', headOf('pidleName', '成長タグ')) + fixSaki('supMaster', iIdol + 1);
   if (saki) done.push('「姫﨑」を「姫崎」に ' + saki + ' マス直した');
 
   // ---- 3. カスタマイズ

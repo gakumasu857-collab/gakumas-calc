@@ -26,7 +26,6 @@ function onOpen() {
     .addSeparator()
     .addItem('点検する', 'checkSheet')
     .addItem('スプシを整える', 'tidySheet')
-    .addItem('（1回だけ）作り直す', 'migrateStructure')
     .addToUi();
 }
 
