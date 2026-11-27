@@ -21,9 +21,11 @@ function onOpen() {
     .createMenu('ほぺマス入力')
     .addItem('サポカを足す', 'openCardForm')
     .addItem('Pアイドルを足す', 'openPIdolForm')
+    .addItem('アビリティの効果量を足す・直す', 'openAbilityForm')
+    .addItem('プロデュースを足す', 'openSetForm')
     .addSeparator()
+    .addItem('点検する', 'checkSheet')
     .addItem('スプシを整える', 'tidySheet')
-    .addItem('メモを片付ける', 'tidyNotes')
     .addToUi();
 }
 
@@ -219,7 +221,7 @@ var TAB_ORDER = [
   'abilityValues', 'abilityNames', 'abilityEvolutions',
   'abilityCountsHIF', 'abilityCountsNIA', 'abilityCountsHajime',
   'scheduleHIF', 'scheduleNIA', 'scheduleHajime',
-  'supID', 'アプデ方法', 'メモ', '入力用めも', 'アプデ方法（旧）', '入力用めも（旧）',
+  'supID', 'アプデ方法',
 ];
 /** サイトが読むタブ（wrangler.toml の SHEET_TABS と同じ） */
 var APP_TABS = ['supMaster', 'abilityValues', 'pidleName', 'pidleStatus', 'idleTypes', 'abilityCountsHIF', 'abilityCountsNIA', 'abilityCountsHajime', 'scheduleHIF', 'scheduleNIA', 'scheduleHajime', 'abilityEvolutions'];
@@ -283,6 +285,9 @@ function tidySheet() {
     }
     ss.setActiveSheet(sup);
   }
-  ss.toast(done.length ? done.join(' ／ ') : '直すところはありませんでした', 'スプシを整える', 15);
+  // 表記のゆれ・ごみ（Ability.gs）
+  done = done.concat(tidyMore_(ss));
+  if (sup) ss.setActiveSheet(sup);
+  ss.toast(done.length ? done.join(' ／ ') : '直すところはありませんでした', 'スプシを整える', 20);
   return done;
 }

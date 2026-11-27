@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<base target="_top">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Yu Gothic", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif; font-size: 13px; color: #1e293b; background: #f1f5f9; }
+  #app { padding: 12px 14px 80px; }
+  h2 { font-size: 13px; margin: 0 0 8px; color: #1d4ed8; }
+  section { background: #fff; border: 1px solid #dbe2ec; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+  input[type=text], input[type=number], select { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; width: 100%; }
+  .row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+  label.f { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: bold; color: #64748b; flex: 1; min-width: 220px; }
+  .hint { font-size: 11px; color: #64748b; margin: 6px 0 0; }
+  table { border-collapse: collapse; font-size: 12px; }
+  th, td { border: 1px solid #dbe2ec; padding: 3px 5px; text-align: center; }
+  th { background: #f8fafc; color: #64748b; font-size: 11px; }
+  td input { width: 84px; text-align: right; padding: 4px 6px; }
+  td.new { background: #fffbeb; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dbe2ec; padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
+  .bar .msg { flex: 1; font-size: 12px; min-height: 18px; }
+  button.btn { font: inherit; font-weight: bold; border: 0; border-radius: 8px; padding: 9px 18px; cursor: pointer; background: #2563eb; color: #fff; }
+  button.btn:disabled { opacity: .45; cursor: not-allowed; }
+  .err { color: #dc2626; font-weight: bold; } .ok { color: #047857; font-weight: bold; }
+  .tagnew { display: inline-block; font-size: 11px; font-weight: bold; background: #fef3c7; color: #92400e; border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
+</style>
+</head>
+<body>
+<div id="app">読み込んでいます…</div>
+<div class="bar"><span class="msg" id="msg"></span><button class="btn" id="go" disabled>保存する</button></div>
+<script>
+/* アビリティの効果量（abilityValues）を足す・直す。新しい名前なら abilityNames にも足す */
+var D = null, name = '', tag = '', vals = {}, RAR = [];
+function $(id) { return document.getElementById(id); }
+function el(t, a, k) { var e = document.createElement(t); for (var x in (a || {})) { if (x === 'class') e.className = a[x]; else if (x === 'text') e.textContent = a[x]; else if (x.slice(0, 2) === 'on') e.addEventListener(x.slice(2), a[x]); else e.setAttribute(x, a[x]); } (k || []).forEach(function (c) { if (c) e.appendChild(c); }); return e; }
+function say(t, c) { $('msg').textContent = t; $('msg').className = 'msg ' + (c || ''); }
+function known(n) { return D.names.some(function (x) { return x[0] === n; }); }
+function existing(n, rar) { return D.rows.filter(function (r) { return String(r[D.nameCol]).trim() === n && String(r[D.rarityCol]).trim() === rar; })[0]; }
+function loadVals() {
+  vals = {};
+  RAR.forEach(function (rar) {
+    var r = existing(name.trim(), rar);
+    vals[rar] = D.levels.map(function (c) { return r && r[c] !== '' && r[c] !== undefined ? r[c] : ''; });
+  });
+  var k = D.names.filter(function (x) { return x[0] === name.trim(); })[0];
+  tag = k ? k[1] : tag;
+}
+function render() {
+  var app = $('app'), keep = document.activeElement && document.activeElement.id;
+  app.innerHTML = '';
+  var nm = el('input', { type: 'text', id: 'nm', list: 'names', value: name, placeholder: '今ある名前を選ぶか、新しい名前を打つ' });
+  var dl = el('datalist', { id: 'names' });
+  D.names.forEach(function (x) { dl.appendChild(el('option', { value: x[0] })); });
+  nm.addEventListener('change', function () { name = nm.value; loadVals(); render(); });
+  nm.addEventListener('input', function () { name = nm.value; if (known(name.trim())) { loadVals(); render(); } else check(); });
+  var isNew = name.trim() !== '' && !known(name.trim());
+  var top = el('div', { class: 'row' }, [el('label', { class: 'f' }, [el('span', { text: 'アビリティ名' }), nm, dl])]);
+  if (isNew) {
+    var tg = el('input', { type: 'text', id: 'tg', list: 'tags', value: tag, placeholder: '空でもよい' });
+    var tl = el('datalist', { id: 'tags' }), seen = {};
+    D.names.forEach(function (x) { if (x[1] && !seen[x[1]]) { seen[x[1]] = 1; tl.appendChild(el('option', { value: x[1] })); } });
+    tg.addEventListener('input', function () { tag = tg.value; });
+    top.appendChild(el('label', { class: 'f' }, [el('span', { text: 'きっかけ（発動回数のどの行で数えるか）' }), tg, tl]));
+  }
+  var sec = el('section', {}, [el('h2', { text: 'アビリティ' }), top]);
+  if (isNew) sec.appendChild(el('p', { class: 'hint', text: '新しい名前です。abilityNames にも1行足します。「きっかけ」は、回数で効くアビリティのときだけ入れます（例: 「スキル削除（4回まで）」のきっかけは「スキル削除」）。初期値・パラボのように回数に関係ないものは空のまま。発動回数の表に無い新しい種類のときは、サイト側の作業が要るので Claude に言ってください。' }));
+  app.appendChild(sec);
+
+  if (name.trim()) {
+    var t = el('table');
+    t.appendChild(el('tr', {}, [el('th', { text: 'レアリティ' })].concat(D.levels.map(function (c) { return el('th', { text: D.headers[c] }); }))));
+    RAR.forEach(function (rar) {
+      var has = !!existing(name.trim(), rar);
+      var tr = el('tr', {}, [el('td', { style: 'font-weight:bold;text-align:left;white-space:nowrap' }, [document.createTextNode(rar), has ? null : el('span', { class: 'tagnew', text: '行なし' })])]);
+      vals[rar].forEach(function (v, i) {
+        var inp = el('input', { type: 'number', step: 'any', value: v, id: 'v_' + rar + '_' + i });
+        inp.addEventListener('input', function () { vals[rar][i] = inp.value === '' ? '' : Number(inp.value); check(); });
+        tr.appendChild(el('td', { class: has ? '' : 'new' }, [inp]));
+      });
+      t.appendChild(tr);
+    });
+    app.appendChild(el('section', {}, [
+      el('h2', { text: '効果量（凸で上がる段階ごと）' }), t,
+      el('p', { class: 'hint', text: '数字を入れたレアリティだけ保存します。「行なし」のレアリティに数字を入れると、abilityValues に行を足します。割合は小数（0.028＝2.8%）。段階が2つしか無いものは、右は空のまま。行を消すのはスプシで。' }),
+    ]));
+  }
+  if (keep && $(keep)) { $(keep).focus(); }
+  check();
+}
+function changed() {
+  return RAR.filter(function (rar) {
+    var r = existing(name.trim(), rar);
+    var cur = D.levels.map(function (c) { return r && r[c] !== '' && r[c] !== undefined ? r[c] : ''; });
+    return JSON.stringify(cur) !== JSON.stringify(vals[rar]) && vals[rar].some(function (v) { return v !== ''; });
+  });
+}
+function check() {
+  var go = $('go');
+  if (!name.trim()) { go.disabled = true; say('アビリティ名を入れてください', 'err'); return; }
+  var ch = changed();
+  go.disabled = ch.length === 0;
+  if ($('msg').className.indexOf('ok') < 0 || ch.length) say(ch.length ? '保存するレアリティ: ' + ch.join('・') : '変えたところがありません', ch.length ? '' : 'err');
+}
+$('go').addEventListener('click', function () {
+  var rows = {}; changed().forEach(function (r) { rows[r] = vals[r]; });
+  $('go').disabled = true; say('保存しています…');
+  run('saveAbility', { name: name.trim(), tag: tag, rows: rows }, function (res) {
+    var m = '「' + res.name + '」: ' + res.updated + ' 行を直し、' + res.added + ' 行を足しました' + (res.nameAdded ? '。abilityNames にも足しました' : '');
+    load(function () { say(m, 'ok'); });
+  }, function (e) { $('go').disabled = false; say('保存できませんでした: ' + (e && e.message ? e.message : e), 'err'); });
+});
+function run(fn, arg, ok, ng) {
+  if (typeof google !== 'undefined' && google.script && google.script.run) { var r = google.script.run.withSuccessHandler(ok).withFailureHandler(ng); if (arg === undefined) r[fn](); else r[fn](arg); return; }
+  // 見本（開発用）
+  if (fn === 'getAbilityData') ok({ headers: ['アビリティ名', 'アビリティ起動タグ', 'レアリティ', 'level1', 'level2', 'level3', 'level4', 'level5'], levels: [3, 4, 5, 6, 7], nameCol: 0, rarityCol: 2,
+    rows: [['初期値', '', 'R', 23, 26, 28, 31, 33], ['初期値', '', 'SR', 37, 40, 43, 46, 49], ['タイプSPレッスン', 'タイプSPレッスン', 'SR', 7, 13], ['タイプSPレッスン', 'タイプSPレッスン', 'SSR', 13, 17], ['何もなし', '', '配布SSR', 0, 0, 0, 0, 0]],
+    names: [['初期値', ''], ['タイプSPレッスン', 'タイプSPレッスン'], ['何もなし', '']] });
+  else { window.__lastPayload = arg; setTimeout(function () { ok({ name: arg.name, updated: 1, added: 1, nameAdded: false }); }, 200); }
+}
+function load(after) {
+  run('getAbilityData', undefined, function (d) {
+    D = d; var seen = {}; RAR = [];
+    ['R', 'SR', 'SSR', '配布SSR'].concat(d.rows.map(function (r) { return String(r[d.rarityCol]).trim(); })).forEach(function (x) { if (x && !seen[x]) { seen[x] = 1; RAR.push(x); } });
+    if (name) loadVals();
+    render(); if (after) after();
+  }, function (e) { $('app').textContent = ''; say('読み込めませんでした: ' + (e && e.message ? e.message : e), 'err'); });
+}
+load();
+</script>
+</body>
+</html>

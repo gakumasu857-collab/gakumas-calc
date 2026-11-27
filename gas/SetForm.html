@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<base target="_top">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Yu Gothic", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif; font-size: 13px; color: #1e293b; background: #f1f5f9; }
+  #app { padding: 12px 14px 80px; }
+  h2 { font-size: 13px; margin: 0 0 8px; color: #1d4ed8; }
+  section { background: #fff; border: 1px solid #dbe2ec; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+  input[type=text], select { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; width: 100%; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+  label.f { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: bold; color: #64748b; }
+  .need { border-color: #f59e0b !important; background: #fffbeb !important; }
+  .hint { font-size: 11px; color: #64748b; margin: 8px 0 0; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #dbe2ec; padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
+  .bar .msg { flex: 1; font-size: 12px; min-height: 18px; }
+  button.btn { font: inherit; font-weight: bold; border: 0; border-radius: 8px; padding: 9px 18px; cursor: pointer; background: #2563eb; color: #fff; }
+  button.btn:disabled { opacity: .45; cursor: not-allowed; }
+  .err { color: #dc2626; font-weight: bold; } .ok { color: #047857; font-weight: bold; }
+</style>
+</head>
+<body>
+<div id="app">読み込んでいます…</div>
+<div class="bar"><span class="msg" id="msg"></span><button class="btn" id="go" disabled>列を足す</button></div>
+<script>
+/* プロデュースを足す: 発動回数とスケジュールのタブに、今あるプロデュースを写した列を1つずつ足す */
+var D = null, f = { scenario: '', from: '', plan: '', name: '' };
+function $(id) { return document.getElementById(id); }
+function el(t, a, k) { var e = document.createElement(t); for (var x in (a || {})) { if (x === 'class') e.className = a[x]; else if (x === 'text') e.textContent = a[x]; else if (x.slice(0, 2) === 'on') e.addEventListener(x.slice(2), a[x]); else e.setAttribute(x, a[x]); } (k || []).forEach(function (c) { if (c) e.appendChild(c); }); return e; }
+function say(t, c) { $('msg').textContent = t; $('msg').className = 'msg ' + (c || ''); }
+function sc() { return D.filter(function (s) { return s.key === f.scenario; })[0]; }
+function sel(id, opts, val, on) {
+  var s = el('select', { id: id });
+  s.appendChild(el('option', { value: '', text: '選んでください' }));
+  opts.forEach(function (o) { s.appendChild(el('option', { value: o[0], text: o[1] })); });
+  s.value = val; if (!s.value) s.className = 'need';
+  s.addEventListener('change', function () { on(s.value); render(); });
+  return s;
+}
+function render() {
+  var app = $('app'), keep = document.activeElement && document.activeElement.id;
+  app.innerHTML = '';
+  var g = el('div', { class: 'grid' });
+  g.appendChild(el('label', { class: 'f' }, [el('span', { text: 'シナリオ' }), sel('s_sc', D.map(function (s) { return [s.key, s.label]; }), f.scenario, function (v) { f.scenario = v; f.from = ''; })]));
+  var cur = sc();
+  g.appendChild(el('label', { class: 'f' }, [el('span', { text: '写す元（回数とスケジュールをそのまま写す）' }), sel('s_from', cur ? cur.sets.map(function (x) { return [String(x.col), x.plan + '　' + x.name]; }) : [], f.from, function (v) {
+    f.from = v; var src = cur.sets.filter(function (x) { return String(x.col) === v; })[0]; if (src && !f.plan) f.plan = src.plan;
+  })]));
+  var plans = [], seen = {};
+  D.forEach(function (s) { s.sets.forEach(function (x) { if (!seen[x.plan]) { seen[x.plan] = 1; plans.push(x.plan); } }); });
+  g.appendChild(el('label', { class: 'f' }, [el('span', { text: 'プラン・スタイル（1行目）' }), sel('s_plan', plans.map(function (p) { return [p, p]; }), f.plan, function (v) { f.plan = v; })]));
+  var nm = el('input', { type: 'text', id: 's_name', value: f.name, placeholder: '例: 花ロボ(青)' });
+  if (!f.name.trim()) nm.className = 'need';
+  nm.addEventListener('input', function () { f.name = nm.value; nm.className = f.name.trim() ? '' : 'need'; check(); });
+  g.appendChild(el('label', { class: 'f' }, [el('span', { text: '新しいプロデュースの名前（2行目）' }), nm]));
+  app.appendChild(el('section', {}, [el('h2', { text: 'プロデュースを足す' }), g,
+    el('p', { class: 'hint', text: '発動回数のタブとスケジュールのタブの右端に、写す元と同じ中身の列を1つずつ足します。足したあと、違う回数だけスプシで直してください。' })]));
+  if (keep && $(keep)) $(keep).focus();
+  check();
+}
+function check() {
+  var miss = [];
+  if (!f.scenario) miss.push('シナリオ'); if (!f.from) miss.push('写す元'); if (!f.plan) miss.push('プラン'); if (!f.name.trim()) miss.push('名前');
+  var cur = sc();
+  if (cur && f.plan && f.name.trim() && cur.sets.some(function (x) { return x.plan === f.plan && x.name === f.name.trim(); })) miss.push('同じプラン・同じ名前がもうあります');
+  $('go').disabled = miss.length > 0;
+  if ($('msg').className.indexOf('ok') < 0 || !miss.length) say(miss.length ? 'まだ入っていない: ' + miss.join('、') : '', miss.length ? 'err' : '');
+}
+$('go').addEventListener('click', function () {
+  $('go').disabled = true; say('足しています…');
+  run('addSet', { scenario: f.scenario, fromCol: Number(f.from), plan: f.plan, name: f.name.trim() }, function (res) {
+    var m = res.name + ' を ' + res.counts + ' と ' + res.schedule + ' に足しました';
+    f.name = ''; f.from = '';
+    load(function () { say(m, 'ok'); });
+  }, function (e) { $('go').disabled = false; say('足せませんでした: ' + (e && e.message ? e.message : e), 'err'); });
+});
+function run(fn, arg, ok, ng) {
+  if (typeof google !== 'undefined' && google.script && google.script.run) { var r = google.script.run.withSuccessHandler(ok).withFailureHandler(ng); if (arg === undefined) r[fn](); else r[fn](arg); return; }
+  if (fn === 'getSetData') ok([{ key: 'HIF', label: 'H.I.F', sets: [{ col: 2, plan: 'センス', name: '花ロボ(黄)' }, { col: 3, plan: 'センス', name: '花もじゃ(黄)' }] }, { key: 'NIA', label: 'N.I.A', sets: [{ col: 2, plan: 'センス', name: '膨張' }] }]);
+  else { window.__lastPayload = arg; setTimeout(function () { ok({ name: arg.plan + '「' + arg.name + '」', counts: 'abilityCounts' + arg.scenario, schedule: 'schedule' + arg.scenario }); }, 200); }
+}
+function load(after) { run('getSetData', undefined, function (d) { D = d; render(); if (after) after(); }, function (e) { $('app').textContent = ''; say('読み込めませんでした: ' + (e && e.message ? e.message : e), 'err'); }); }
+load();
+</script>
+</body>
+</html>

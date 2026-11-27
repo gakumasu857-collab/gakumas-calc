@@ -4,10 +4,12 @@ import { SUPPORT_CARD_DB } from "@/data/supportCardsDb";
 /**
  * 検索用の正規化: 全角半角ゆらぎ(NFKC)・カタカナ→ひらがな・英字小文字化。
  * これで「オシャレ」を「おしゃれ」で、英字も大小どちらでも引ける。
+ * 「﨑」は「崎」と同じに扱う（姫﨑莉波を「姫崎」でも引けるように。2026-11-27）。
  */
 export function normalizeForSearch(s: string): string {
   return s
     .normalize("NFKC")
+    .replace(/﨑/g, "崎")
     .replace(/[ァ-ヶ]/g, (c) =>
       String.fromCharCode(c.charCodeAt(0) - 0x60),
     )
