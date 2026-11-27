@@ -173,6 +173,9 @@ const S = {
       '"Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif',
     fontSize: 13,
     lineHeight: 1.5,
+    // スマホのブラウザが幅の広い枠の文字を勝手に大きくして、枠からはみ出すのを防ぐ
+    WebkitTextSizeAdjust: "100%",
+    textSizeAdjust: "100%",
   } as const,
   card: {
     background: "#fff",
@@ -345,8 +348,8 @@ function ExportSheet({
       </div>
 
       {/* ===== 最終ステ・スター性・本戦・メモリー ===== */}
-      <div style={{ display: "flex", gap: 10 }}>
-        <div style={{ ...S.card, flex: 1 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+        <div style={{ ...S.card, flex: "1 0 auto" }}>
           <h2 style={S.h2}>最終ステータス（上限{r.statCap}）</h2>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             {TYPE_KEYS.map((type) => (
@@ -402,7 +405,7 @@ function ExportSheet({
             </div>
           </div>
         )}
-        <div style={{ ...S.card, flexShrink: 0, maxWidth: 340 }}>
+        <div style={{ ...S.card, flex: "1 0 auto" }}>
           <h2 style={S.h2}>メモリー</h2>
           <MemoryList r={r} />
         </div>
@@ -504,8 +507,15 @@ function SupportCardCell({
         whiteSpace: "nowrap",
       }}
     >
-      <span style={{ color: SUB }}>{label}</span>
-      <span style={{ fontVariantNumeric: "tabular-nums" }}>
+      <span style={{ color: SUB, flexShrink: 0, marginRight: 4 }}>{label}</span>
+      <span
+        style={{
+          fontVariantNumeric: "tabular-nums",
+          minWidth: 0,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+        }}
+      >
         {value ?? "—"}
       </span>
     </div>
@@ -687,7 +697,7 @@ function HifPlan({ r }: { r: CalcResult }) {
   return (
     <div style={S.card}>
       <h2 style={S.h2}>レッスン・授業・選抜</h2>
-      <div style={{ display: "flex", gap: 20, alignItems: "flex-start" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 20px", alignItems: "flex-start" }}>
         <PlanTable
           head={["日程", "踏むタイプ", "2nd", "SP"]}
           rows={LESSONS.map((lesson, i) => {
@@ -734,7 +744,7 @@ function NiaPlan({ r }: { r: CalcResult }) {
   return (
     <div style={S.card}>
       <h2 style={S.h2}>レッスン・営業・オーディション</h2>
-      <div style={{ display: "flex", gap: 20, alignItems: "flex-start" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 20px", alignItems: "flex-start" }}>
         <PlanTable
           head={["レッスン", "タイプ", "SP"]}
           rows={NIA_LESSONS.map((lesson, i) => {
@@ -786,7 +796,7 @@ function HatsuPlan({ r }: { r: CalcResult }) {
   return (
     <div style={S.card}>
       <h2 style={S.h2}>レッスン・授業・試験</h2>
-      <div style={{ display: "flex", gap: 20, alignItems: "flex-start" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 20px", alignItems: "flex-start" }}>
         <PlanTable
           head={["レッスン", "タイプ", "SP", "点数"]}
           rows={HATSU_LESSONS.map((lesson, i) => {
@@ -883,17 +893,20 @@ function AbilityCountTable({ r }: { r: CalcResult }) {
             border: `0.5px solid ${LINE}`,
             fontSize: 12,
             whiteSpace: "nowrap",
+            minWidth: 0,
+            overflow: "hidden",
           }}
         >
           <span
             style={{
+              minWidth: 0,
               overflow: "hidden",
               textOverflow: "ellipsis",
             }}
           >
             {e.label}
           </span>
-          <b style={{ fontVariantNumeric: "tabular-nums" }}>×{e.total}</b>
+          <b style={{ fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>×{e.total}</b>
         </div>
       ))}
     </div>
