@@ -37,7 +37,7 @@ function getAbilityData() {
 
 /**
  * p = { name, isNew, tag（新しい名前のときだけ使う）, rows: { レアリティ: [level1..] } }
- * 今ある行は数字を入れ替え、無いレアリティの行は足す（同じ名前の最後の行の下。新しい名前は「何もなし」の上）。
+ * 今ある行は数字を入れ替え、無いレアリティの行は足す（そのレアリティのまとまりの「何もなし」の上）。
  */
 function saveAbility(p) {
   var lock = LockService.getDocumentLock();
@@ -55,18 +55,19 @@ function saveAbility(p) {
       var lv = levelCols_(av.headers), iN = av.headers.indexOf('アビリティ名'), iR = av.headers.indexOf('レアリティ');
       var line = vals.slice(0, lv.length).map(function (v) { return v === null || v === undefined ? '' : v; });
       while (line.length < lv.length) line.push('');
-      var found = -1, lastSame = -1, nothing = -1;
+      // 表はレアリティごとにまとまっている。同じレアリティの「何もなし」の上（無ければそのレアリティの最後の行の下）に入れる
+      var found = -1, nothing = -1, lastRar = -1;
       av.rows.forEach(function (r, i) {
-        var n = String(r[iN]).trim();
-        if (n === name) { lastSame = i; if (String(r[iR]).trim() === rar) found = i; }
-        if (n === '何もなし' && nothing < 0) nothing = i;
+        var n = String(r[iN]).trim(), rr = String(r[iR]).trim();
+        if (n === name && rr === rar) found = i;
+        if (rr === rar) { lastRar = i; if (n === '何もなし') nothing = i; }
       });
       var sheet = av.sheet, rowNo;
       if (found >= 0) {
         rowNo = found + 2;
         out.updated++;
       } else {
-        var after = lastSame >= 0 ? lastSame + 2 : (nothing >= 0 ? nothing + 1 : av.lastDataRow);
+        var after = nothing >= 0 ? nothing + 1 : (lastRar >= 0 ? lastRar + 2 : av.lastDataRow);
         sheet.insertRowAfter(after);
         rowNo = after + 1;
         sheet.getRange(after, 1, 1, av.lastCol).copyTo(sheet.getRange(rowNo, 1, 1, av.lastCol), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
