@@ -8,6 +8,7 @@ import { AFFECTION_DEFAULT, normalizeAffection } from "@/data/affection";
 import { hifBonusMax, normalizeHifBonus, type HifBonusLevels } from "@/data/hifBonus";
 import { NIA_CHALLENGE_MAX, normalizeNiaChallenge, type NiaChallenge } from "@/data/niaChallenge";
 import { HATSU_CHALLENGE_DEFAULT, normalizeHatsuChallenge, type HatsuChallenge } from "@/data/hatsuChallenge";
+import P_IDOLS_JSON from "@/data/generated/pIdols.json";
 import type { ScheduleChoices } from "@/data/scheduleCalendar";
 import type { EventCountOverride } from "./sheetScore";
 import type { PIdolOwnership } from "./useOwnedPIdols";
@@ -246,13 +247,19 @@ function normalizeStatOrder(raw: unknown): TypeKey[] | null {
   return ok ? (raw as TypeKey[]) : null;
 }
 
+/** スプシのアイドル名（「崎」と「﨑」のどちらで書かれていても、今のスプシの書き方に合わせるための一覧） */
+const SHEET_IDOL_NAMES = Object.keys((P_IDOLS_JSON as { idolRanks: Record<string, unknown> }).idolRanks);
+const sakiKey = (s: string) => s.replace(/﨑/g, "崎");
+
 function normalizeSettings(stored: Partial<CalcSettings>): CalcSettings {
   // 旧形式（IDLE_NAMESの英語キー）は日本語名（空白なし）へ移行
   const idolRaw = stored.idol ?? DEFAULT_SETTINGS.idol;
-  const idol =
+  const idolName =
     idolRaw in IDLE_NAMES
       ? (IDLE_NAMES as Record<string, string>)[idolRaw].replace(/\s/g, "")
       : idolRaw;
+  // 2026-11-27 にスプシの「姫﨑莉波」を「姫崎莉波」に直した。保存してある名前は、今のスプシの書き方へ合わせる
+  const idol = SHEET_IDOL_NAMES.find((n) => sakiKey(n) === sakiKey(idolName)) ?? idolName;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,

@@ -153,7 +153,7 @@ function checkSheetList_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var out = [];
   var t = function (n) { return readTable_(ss.getSheetByName(n)); };
-  var sup = t('supMaster'), av = t(AV_SHEET), an = t(AN_SHEET), pn = t('pidleName'), ps = t('pidleStatus'), it = t('idleTypes'), se = t('supSearch');
+  var sup = t('supMaster'), av = t(AV_SHEET), an = t(AN_SHEET), pn = t('pidleName'), ps = t('pidleStatus'), it = t('idleTypes');
   var H = function (tb, h) { return tb.headers.indexOf(h); };
   // id
   [['supMaster', sup], ['pidleName', pn]].forEach(function (x) {
@@ -189,11 +189,12 @@ function checkSheetList_() {
   // 同じ名前のサポカ
   var cn = {};
   sup.rows.forEach(function (r, i) { var n = String(r[iName]).trim(); if (cn[n]) out.push('supMaster: 「' + n + '」が2回あります（' + cn[n] + '行目と ' + (i + 2) + '行目）'); else cn[n] = i + 2; });
-  // 検索ワードの行（supSearch）
-  var sn = {};
-  se.rows.forEach(function (r) { var n = String(r[0]).trim(); if (n) sn[n] = true; });
-  Object.keys(cn).forEach(function (n) { if (!sn[n]) out.push('supSearch に「' + n + '」の行がありません（検索ワードが空になります）'); });
-  Object.keys(sn).forEach(function (n) { if (!cn[n]) out.push('supSearch の「' + n + '」は supMaster にありません（名前の書き方が違う？）'); });
+  // 検索ワード（数式の列）が壊れていないか
+  var iW = H(sup, '検索ワード');
+  if (iW >= 0) {
+    var bad = sup.rows.filter(function (r) { return String(r[iW]).charAt(0) === '#'; }).length;
+    if (bad) out.push('supMaster の「検索ワード」が ' + bad + ' 行でエラーになっています（この列は数式です。手で書いたマスがあれば消してください）');
+  }
   // Pアイドル
   var tags = {}, idols = {};
   ps.rows.forEach(function (r) { tags[String(r[0]).trim()] = true; });
@@ -229,7 +230,7 @@ function checkSheet() {
   var body = list.length
     ? '<p style="font-weight:bold;color:#b91c1c">' + list.length + ' 件、気になるところがあります。</p><ol>' + list.map(function (x) { return '<li style="margin-bottom:6px">' + esc(x) + '</li>'; }).join('') + '</ol>'
     : '<p style="font-weight:bold;color:#047857">おかしいところは見つかりませんでした。</p>';
-  var html = HtmlService.createHtmlOutput('<div style="font-family:Meiryo,sans-serif;font-size:13px;line-height:1.6">' + body + '<p style="color:#64748b;font-size:11px">点検は何も変えません。id・名前の重なり、効果量の行の抜け、検索ワードの行の抜け、成長タグ、発動回数とスケジュールの列を見ています。</p></div>').setWidth(760).setHeight(520);
+  var html = HtmlService.createHtmlOutput('<div style="font-family:Meiryo,sans-serif;font-size:13px;line-height:1.6">' + body + '<p style="color:#64748b;font-size:11px">点検は何も変えません。id・名前の重なり、効果量の行の抜け、検索ワードの数式、成長タグ、発動回数とスケジュールの列を見ています。</p></div>').setWidth(760).setHeight(520);
   SpreadsheetApp.getUi().showModalDialog(html, '点検');
   return list;
 }
@@ -237,29 +238,21 @@ function checkSheet() {
 /** 「スプシを整える」の続き（tidySheet から呼ぶ）: 表記のゆれとごみを直す。何をしたかの一覧を返す */
 function tidyMore_(ss) {
   var done = [];
-  var se = ss.getSheetByName('supSearch'), sup = ss.getSheetByName('supMaster'), it = ss.getSheetByName('idleTypes');
-  if (se && sup && se.getLastRow() >= 2) {
-    // アイドル名を idleTypes の書き方にそろえる（姫崎 → 姫﨑 など）
+  // 登場アイドルの名前を idleTypes の書き方にそろえる（「﨑」と「崎」など）
+  var sup = ss.getSheetByName('supMaster'), it = ss.getSheetByName('idleTypes');
+  if (sup && it && sup.getLastRow() >= 2 && it.getLastRow() >= 2) {
     var canon = {};
-    if (it && it.getLastRow() >= 2) it.getRange(2, 1, it.getLastRow() - 1, 1).getValues().forEach(function (r) { var n = String(r[0]).trim(); if (n) canon[kanaKey_(n)] = n; });
-    var rng = se.getRange(2, SEARCH_IDOL_COL, se.getLastRow() - 1, SEARCH_IDOL_N), v = rng.getValues(), fixed = 0;
-    for (var r = 0; r < v.length; r++) for (var c = 0; c < v[r].length; c++) {
-      var cur = String(v[r][c]).trim();
-      if (cur && canon[kanaKey_(cur)] && canon[kanaKey_(cur)] !== cur) { v[r][c] = canon[kanaKey_(cur)]; fixed++; }
-    }
-    if (fixed) { rng.setValues(v); done.push('supSearch のアイドル名 ' + fixed + ' マスを idleTypes の書き方にそろえた'); }
-    // supSearch のサポカ名が supMaster と少しだけ違うもの（空白・カタカナひらがな）を supMaster の名前に合わせる
-    var supNames = sup.getRange(2, 2, sup.getLastRow() - 1, 1).getValues().map(function (x) { return String(x[0]).trim(); }).filter(String);
-    var have = {};
-    var sv = se.getRange(2, 1, se.getLastRow() - 1, 1).getValues();
-    sv.forEach(function (x) { have[String(x[0]).trim()] = true; });
-    var byKey = {};
-    supNames.forEach(function (n) { if (!have[n]) (byKey[kanaKey_(n)] = byKey[kanaKey_(n)] || []).push(n); });
-    for (var i = 0; i < sv.length; i++) {
-      var n = String(sv[i][0]).trim();
-      if (!n || supNames.indexOf(n) >= 0) continue;
-      var cand = byKey[kanaKey_(n)];
-      if (cand && cand.length === 1) { se.getRange(i + 2, 1).setValue(cand[0]); done.push('supSearch の「' + n + '」を「' + cand[0] + '」に直した'); }
+    it.getRange(2, 1, it.getLastRow() - 1, 1).getValues().forEach(function (r) { var n = String(r[0]).trim(); if (n) canon[kanaKey_(n)] = n; });
+    var heads = sup.getRange(1, 1, 1, sup.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+    var ci = heads.indexOf(IDOL_HEADER);
+    if (ci >= 0) {
+      var rng = sup.getRange(2, ci + 1, sup.getLastRow() - 1, 1), v = rng.getValues(), fixed = 0;
+      for (var r = 0; r < v.length; r++) {
+        var cur = String(v[r][0]);
+        var nv = cur.split(',').map(function (x) { x = x.trim(); return canon[kanaKey_(x)] || x; }).filter(String).join(',');
+        if (nv !== cur) { v[r][0] = nv; fixed++; }
+      }
+      if (fixed) { rng.setValues(v); done.push('登場アイドルの名前を ' + fixed + ' 行、idleTypes の書き方にそろえた'); }
     }
   }
   // abilityNames: 名前と tag の2列だけにする（右に残っていた貼り付けのごみを消す）、同じ名前の2回目を消す

@@ -37,7 +37,7 @@ export const IDLE_NAMES = {
   kuramoto_china: "倉本 千奈",
   shiun_sumika: "紫雲 清夏",
   shinosawa_hiro: "篠澤 広",
-  himesaki_rinami: "姫﨑 莉波",
+  himesaki_rinami: "姫崎 莉波",
   hanami_ume: "花海 佑芽",
   hataya_misuzu: "秦谷 美鈴",
   juo_sena: "十王 星南",

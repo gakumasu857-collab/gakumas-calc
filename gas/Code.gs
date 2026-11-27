@@ -7,13 +7,13 @@
  * - supMaster の一番下に1行足す。列は「見出しの名前」で探すので、列の並びを変えても壊れない。
  * - 数式で埋まっている列（検索ワード＝2行目の ArrayFormula が下まで埋める列など）には何も書かない
  *   （書くと数式が止まって列ごと壊れる）。
- * - 検索ワードの元（呼び名・写っているアイドル）は supSearch に1行足す（3行目に差し込む＝新しい順）。
+ * - 検索ワードは supMaster の中で作る（2026-11-27 に作り直し）: 「略称」「登場アイドル」の列（カンマ区切り）に入れると、
+ *   「検索ワード」の列が 前イベ名,略称,登場アイドル を数式でつなぐ。以前の supSearch タブ（名前で突き合わせる別表）はやめた。
  */
 
 var SUP_SHEET = 'supMaster';
-var SEARCH_SHEET = 'supSearch';
-/** supSearch の列: A=サポカ名 / B=呼び名（前イベ名。数式）/ C〜G=略称 / H〜O=写っているアイドル */
-var SEARCH_NICK_COL = 3, SEARCH_NICK_N = 5, SEARCH_IDOL_COL = 8, SEARCH_IDOL_N = 8;
+/** 検索ワードの元になる supMaster の列（カンマ区切り） */
+var NICK_HEADER = '略称', IDOL_HEADER = '登場アイドル';
 
 /** スプシを開いたときにメニューを足す */
 function onOpen() {
@@ -26,6 +26,7 @@ function onOpen() {
     .addSeparator()
     .addItem('点検する', 'checkSheet')
     .addItem('スプシを整える', 'tidySheet')
+    .addItem('（1回だけ）作り直す', 'migrateStructure')
     .addToUi();
 }
 
@@ -79,25 +80,19 @@ function readSup_() {
   return { ss: ss, sheet: sheet, headers: headers, rows: rows, lastDataRow: last, lastCol: lastCol, spillCols: spillCols, formulaCols: formulaCols };
 }
 
-/** supSearch に今入っている略称・アイドルと、アイドルの正式な名前（idleTypes） */
-function readSearch_(ss) {
-  var sheet = ss.getSheetByName(SEARCH_SHEET);
-  if (!sheet) return { exists: false, people: [], idols: [] };
-  var last = sheet.getLastRow();
+/** 登場アイドルの欄に今入っている名前（多い順）と、アイドルの正式な名前（idleTypes） */
+function readSearch_(d) {
   var people = {};
-  if (last >= 2) {
-    var v = sheet.getRange(2, SEARCH_IDOL_COL, last - 1, SEARCH_IDOL_N).getValues();
-    v.forEach(function (row) {
-      row.forEach(function (c) { c = String(c).trim(); if (c) people[c] = (people[c] || 0) + 1; });
-    });
-  }
+  d.rows.forEach(function (r) {
+    String(r[IDOL_HEADER] == null ? '' : r[IDOL_HEADER]).split(',').forEach(function (c) { c = c.trim(); if (c) people[c] = (people[c] || 0) + 1; });
+  });
   var idols = [];
-  var it = ss.getSheetByName('idleTypes');
+  var it = d.ss.getSheetByName('idleTypes');
   if (it && it.getLastRow() >= 2) {
     idols = it.getRange(2, 1, it.getLastRow() - 1, 1).getValues().map(function (r) { return String(r[0]).trim(); }).filter(String);
   }
   var list = Object.keys(people).sort(function (a, b) { return people[b] - people[a]; }).map(function (n) { return { name: n, count: people[n] }; });
-  return { exists: true, people: list, idols: idols, nickN: SEARCH_NICK_N, idolN: SEARCH_IDOL_N };
+  return { exists: d.headers.indexOf(NICK_HEADER) >= 0 && d.headers.indexOf(IDOL_HEADER) >= 0, people: list, idols: idols };
 }
 
 /** フォームが最初に呼ぶ: 見出し・今ある行・数式の列・気づいた問題 */
@@ -119,14 +114,13 @@ function getFormData() {
     rows: d.rows,
     formulaCols: d.formulaCols.concat(d.spillCols),
     spillCols: d.spillCols,
-    search: readSearch_(d.ss),
+    search: readSearch_(d),
     problems: problems,
   };
 }
 
 /**
- * フォームの「この内容で入れる」: supMaster に1行、supSearch に1行足す。
- * card は { 見出し: 値 }。card.__nicks（略称）と card.__idols（写っているアイドル）は supSearch 用
+ * フォームの「この内容で入れる」: supMaster の一番下に1行足す。card は { 見出し: 値 }
  */
 function addCard(card) {
   var lock = LockService.getDocumentLock();
@@ -179,29 +173,9 @@ function addCard(card) {
       if (formulas[k] && d.spillCols.indexOf(d.headers[k]) < 0) sheet.getRange(newRow, k + 1).setFormulaR1C1(formulas[k]);
     }
 
-    // ---- supSearch（検索ワードの元）に1行。3行目に差し込む（2行目は数式の行なので動かさない）
-    var searchRow = null;
-    var ssheet = d.ss.getSheetByName(SEARCH_SHEET);
-    if (ssheet) {
-      var nicks = (card.__nicks || []).map(function (s) { return String(s).trim(); }).filter(String).slice(0, SEARCH_NICK_N);
-      var idols = (card.__idols || []).map(function (s) { return String(s).trim(); }).filter(String).slice(0, SEARCH_IDOL_N);
-      var names = ssheet.getRange(1, 1, Math.max(1, ssheet.getLastRow()), 1).getValues().map(function (r) { return String(r[0]).trim(); });
-      if (names.indexOf(name) < 0) {
-        ssheet.insertRowAfter(2);
-        searchRow = 3;
-        // 見た目は元の3行目（今の4行目）と同じに
-        if (ssheet.getLastRow() >= 4) {
-          ssheet.getRange(4, 1, 1, ssheet.getMaxColumns()).copyTo(ssheet.getRange(3, 1, 1, ssheet.getMaxColumns()), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
-        }
-        ssheet.getRange(3, 1).setValue(name);
-        // 略称は文字のまま入れる（「1-2」が日付に化けないように）
-        if (nicks.length) ssheet.getRange(3, SEARCH_NICK_COL, 1, nicks.length).setNumberFormat('@').setValues([nicks]);
-        if (idols.length) ssheet.getRange(3, SEARCH_IDOL_COL, 1, idols.length).setValues([idols]);
-      }
-    }
     SpreadsheetApp.flush();
     sheet.setActiveRange(sheet.getRange(newRow, 1, 1, Math.min(6, d.lastCol)));
-    return { id: newId, row: newRow, name: name, searchRow: searchRow };
+    return { id: newId, row: newRow, name: name };
   } finally {
     lock.releaseLock();
   }
@@ -217,7 +191,7 @@ function addCard(card) {
  * - supMaster の見出しの行に「変えると警告」を付ける（A1 が id でなくなる事故の防止）
  * ============================================================ */
 var TAB_ORDER = [
-  'supMaster', 'supSearch', 'pidleName', 'pidleStatus', 'idleTypes',
+  'supMaster', 'pidleName', 'pidleStatus', 'idleTypes',
   'abilityValues', 'abilityNames', 'abilityEvolutions',
   'abilityCountsHIF', 'abilityCountsNIA', 'abilityCountsHajime',
   'scheduleHIF', 'scheduleNIA', 'scheduleHajime',
@@ -225,7 +199,7 @@ var TAB_ORDER = [
 ];
 /** サイトが読むタブ（wrangler.toml の SHEET_TABS と同じ） */
 var APP_TABS = ['supMaster', 'abilityValues', 'pidleName', 'pidleStatus', 'idleTypes', 'abilityCountsHIF', 'abilityCountsNIA', 'abilityCountsHajime', 'scheduleHIF', 'scheduleNIA', 'scheduleHajime', 'abilityEvolutions'];
-var HELPER_TABS = ['supSearch', 'abilityNames', 'supID'];
+var HELPER_TABS = ['abilityNames', 'supID'];
 
 function tidySheet() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();

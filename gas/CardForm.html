@@ -63,8 +63,8 @@ var PLAN_WORDS = ['共通', '好調', '集中', '好印象', 'やる気', '強�
 var NEW = '＋ 新しく入力する';
 
 var D = null;          // { headers, rows, formulaCols, spillCols, search, problems }
-var nicks = [];        // 略称（supSearch の C〜G）
-var idols = [];        // 写っているアイドル（supSearch の H〜O）
+var nicks = '';        // 略称（カンマ区切りのまま）
+var idols = [];        // 登場アイドル
 var form = {};         // 見出し → 値
 var touchedType = {};  // 「nタイプ」を自分で変えたか
 var mode = 'edit';
@@ -83,8 +83,13 @@ function el(tag, attrs, kids) {
 }
 function has(h) { return D.headers.indexOf(h) >= 0; }
 function isAuto(h) { return D.formulaCols.indexOf(h) >= 0; }
-/** 検索ワードを supSearch から作っているスプシか（そのときは略称とアイドルを supSearch に入れる） */
-function searchMode() { return has('検索ワード') && isAuto('検索ワード') && D.search && D.search.exists; }
+/** 「略称」「登場アイドル」の列があるスプシか（検索ワードはその2つと前イベ名から数式で作られる） */
+function searchMode() { return has('略称') && has('登場アイドル'); }
+/** 略称・登場アイドルをスプシに入れる形（カンマ区切り）にして form に写す */
+function syncSearch() {
+  form['略称'] = String(nicks).split(/[,、]/).map(function (x) { return x.trim(); }).filter(Boolean).join(',');
+  form['登場アイドル'] = idols.join(',');
+}
 /** その列に今入っている言葉（多い順） */
 function distinct(h) {
   var count = {};
@@ -109,7 +114,7 @@ function initForm() {
   if (has('6アビ')) form['6アビ'] = 'パラメータイベント率';
   if (has('ステイベ')) form['ステイベ'] = 'パラメータイベント';
   touchedType = {};
-  nicks = [];
+  nicks = '';
   idols = [];
 }
 
@@ -185,11 +190,11 @@ function render() {
   var copyBtn = el('button', { class: 'btn sub', text: '中身を写す', onclick: function () {
     var src = D.rows.filter(function (r) { return String(r['サポカ名']) === copyInput.value; })[0];
     if (!src) { say('その名前のサポカが見つかりません', 'err'); return; }
-    var skip = ['id', 'サポカ名', '登場日', '前イベ名', '検索ワード'];
+    var skip = ['id', 'サポカ名', '登場日', '前イベ名', '検索ワード', '略称', '登場アイドル'];
     D.headers.forEach(function (h) { if (h && skip.indexOf(h) < 0) form[h] = src[h] == null ? '' : src[h]; });
     for (var n = 1; n <= 6; n++) touchedType[n] = true;
     render();
-    say('「' + src['サポカ名'] + '」の中身を写しました。名前・前イベ名・写っているアイドルを入れてください', 'ok');
+    say('「' + src['サポカ名'] + '」の中身を写しました。名前・前イベ名・登場アイドルを入れてください', 'ok');
   } });
   app.appendChild(el('section', {}, [
     el('h2', { text: '似たサポカから写す（任意）' }),
@@ -291,17 +296,12 @@ function render() {
     nums,
   ]));
 
-  // ---- 検索ワード（supSearch に入れる: 略称と写っているアイドル。前イベ名は自動で入る）
+  // ---- 検索ワード（略称と登場アイドルの列に入れる。前イベ名とあわせて、検索ワードの列が数式でつなぐ）
   if (searchMode()) {
     var S = D.search;
-    var nickWrap = el('div', { class: 'grid' });
-    for (var ni = 0; ni < (S.nickN || 5); ni++) {
-      (function (ni) {
-        var inp = el('input', { type: 'text', id: 'nick_' + ni, value: nicks[ni] || '', placeholder: ni === 0 ? '例: コスプレ' : '' });
-        inp.addEventListener('input', function () { nicks[ni] = inp.value; });
-        nickWrap.appendChild(inp);
-      })(ni);
-    }
+    var nickInp = el('input', { type: 'text', id: 'nick', value: nicks, placeholder: '例: コスプレ,ハロウィン（カンマで区切る）' });
+    nickInp.addEventListener('input', function () { nicks = nickInp.value; syncSearch(); });
+    var nickWrap = nickInp;
     var norm = function (n) { return n.replace(/﨑/g, '崎'); };
     var canon = S.idols || [];
     var others = (S.people || []).filter(function (p) {
@@ -312,21 +312,22 @@ function render() {
       ichips.appendChild(el('span', { class: 'chip' + (idols.indexOf(n) >= 0 ? ' on' : ''), text: n, onclick: function () {
         var i = idols.indexOf(n);
         if (i >= 0) idols.splice(i, 1);
-        else if (idols.length < (S.idolN || 8)) idols.push(n);
+        else idols.push(n);
+        syncSearch();
         render();
       } }));
     });
     var extra = el('input', { type: 'text', placeholder: '下に無い人を足す（Enter）', style: 'max-width:260px;margin-top:6px' });
     extra.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && extra.value.trim()) { idols.push(extra.value.trim()); render(); }
+      if (e.key === 'Enter' && extra.value.trim()) { idols.push(extra.value.trim()); syncSearch(); render(); }
     });
     var picked = idols.filter(function (n) { return canon.concat(others).indexOf(n) < 0; });
     app.appendChild(el('section', {}, [
       el('h2', { text: '検索ワード' }),
       el('p', { class: 'hint', style: 'margin:0 0 6px', text: '前イベ名は自動で入ります。ここには略称（あれば）と、写っているアイドルを入れます。' }),
-      el('span', { class: 'cap', text: '略称・呼び名（あれば）' }),
+      el('span', { class: 'cap', text: '略称・呼び名（あれば。いくつでも）' }),
       nickWrap,
-      el('p', { class: 'hint', text: '写っているアイドル（押して選ぶ）' }),
+      el('p', { class: 'hint', text: '登場アイドル（押して選ぶ）' }),
       ichips,
       picked.length ? el('p', { class: 'hint', text: '足した人: ' + picked.join('、') }) : null,
       extra,
@@ -356,7 +357,7 @@ function render() {
   }
 
   // ---- そのほかの列（このフォームが知らない列。スプシに列を足したとき用）
-  var known = ['id'].concat(BASIC, EVENT_SELECTS, GET_FLAGS, COUNTS, AMOUNTS, ['前イベ名', '強さ', 'おすすめプラン', '最大発動回数', 'Pアイテム獲得', '検索ワード']);
+  var known = ['id'].concat(BASIC, EVENT_SELECTS, GET_FLAGS, COUNTS, AMOUNTS, ['前イベ名', '強さ', 'おすすめプラン', '最大発動回数', 'Pアイテム獲得', '検索ワード', '略称', '登場アイドル']);
   for (var k = 1; k <= 6; k++) known.push(k + 'タイプ', k + 'アビ');
   var others = D.headers.filter(function (h) { return h && known.indexOf(h) < 0; });
   if (others.length) {
@@ -417,11 +418,6 @@ function renderConfirm(app) {
   });
   var zeros = D.headers.filter(function (h) { return h && h !== 'id' && !isAuto(h) && (form[h] === 0); });
   var blanks = D.headers.filter(function (h) { return h && h !== 'id' && !isAuto(h) && (form[h] === '' || form[h] == null); });
-  if (searchMode()) {
-    var nk = nicks.map(function (x) { return String(x || '').trim(); }).filter(Boolean);
-    row('略称（supSearch）', nk.length ? nk.join('、') : 'なし');
-    row('写っているアイドル（supSearch）', idols.length ? idols.join('、') : 'なし');
-  }
   if (zeros.length) row('0 のまま', zeros.join('・'));
   if (blanks.length) row('空のまま', blanks.join('・'));
   var news = [];
@@ -429,7 +425,7 @@ function renderConfirm(app) {
     if (has(n + 'アビ') && form[n + 'アビ'] && distinct(n + 'アビ').indexOf(String(form[n + 'アビ'])) < 0) news.push(n + 'アビ「' + form[n + 'アビ'] + '」');
   }
   app.appendChild(el('section', {}, [
-    el('h2', { text: searchMode() ? 'この内容で supMaster の一番下に1行、supSearch に1行足します' : 'この内容で supMaster の一番下に1行足します' }),
+    el('h2', { text: 'この内容で supMaster の一番下に1行足します' }),
     news.length ? el('p', { class: 'err', text: '新しいアビリティ名: ' + news.join('、') + '（打ち間違いでないか確かめてください。新しい名前なら、効果量の表にも足す必要があります）' }) : null,
     t,
   ]));
@@ -441,7 +437,6 @@ $('go').addEventListener('click', function () {
     $('go').disabled = true; $('back').disabled = true; say('入れています…');
     var payload = {};
     D.headers.forEach(function (h) { if (h && h !== 'id' && !isAuto(h)) payload[h] = form[h] == null ? '' : form[h]; });
-    if (searchMode()) { payload.__nicks = nicks.map(function (x) { return String(x || '').trim(); }).filter(Boolean); payload.__idols = idols.slice(); }
     run('addCard', payload, function (res) {
       mode = 'done';
       $('app').innerHTML = '';
@@ -475,7 +470,8 @@ function run(name, arg, ok, ng) {
       var people = {};
       rows.forEach(function (r) { String(r['検索ワード'] || '').split(',').slice(1).forEach(function (t) { t = t.trim(); if (t) people[t] = (people[t] || 0) + 1; }); });
       var list = Object.keys(people).sort(function (a, b) { return people[b] - people[a]; }).map(function (n) { return { name: n, count: people[n] }; });
-      ok({ headers: Object.keys(rows[0]), rows: rows, formulaCols: ['検索ワード'], spillCols: ['検索ワード'], search: { exists: true, people: list, idols: list.slice(0, 14).map(function (x) { return x.name; }), nickN: 5, idolN: 8 }, problems: [] });
+      var hs = Object.keys(rows[0]); if (hs.indexOf('略称') < 0) hs.splice(hs.indexOf('検索ワード'), 0, '略称', '登場アイドル');
+      ok({ headers: hs, rows: rows, formulaCols: ['検索ワード'], spillCols: ['検索ワード'], search: { exists: true, people: list, idols: list.slice(0, 14).map(function (x) { return x.name; }) }, problems: [] });
     }).catch(ng);
   } else if (name === 'addCard') {
     window.__lastPayload = arg;
